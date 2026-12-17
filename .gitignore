@@ -1,0 +1,5 @@
+dist/
+out/
+build-apple-silicon/
+website-preview.png
+.DS_Store
