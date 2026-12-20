@@ -1,5 +1,11 @@
 # Clamy — Minecraft Launcher
 
+> **Clamy 2.0 (Rust + Electron + HTML) lives in [`clamy-app/`](clamy-app/README.md).**
+> The Rust core does installs/launches/Java management; the Electron UI is plain HTML/CSS/JS.
+> It shares `~/.clamy/settings.json` and `~/.clamy/minecraft` with the Java version below.
+
+## Clamy 1.x — Java 27 edition
+
 A modern, simple Minecraft launcher built with **Java 27** (pure JDK, zero dependencies).
 Your logo (`clamyLogo.png`) and background (`clamyBG.png`, bundled as `assets/background.png`) are the brand: default accent is its red `#FF2727`, and the Play hero uses your background by default (dimmed slightly for readable text).
 

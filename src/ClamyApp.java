@@ -55,9 +55,36 @@ public class ClamyApp extends JFrame {
     static Color darken(Color c, float f) {
         return new Color((int) (c.getRed() * (1 - f)), (int) (c.getGreen() * (1 - f)), (int) (c.getBlue() * (1 - f)));
     }
-    static final String UI_FONT = pickFont(new String[]{".AppleSystemUIFont", "Inter", "SF Pro", "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans"}, Font.SANS_SERIF);
+    static final String UI_FONT = pickFont(new String[]{"Inter", ".AppleSystemUIFont", "SF Pro", "Segoe UI", "Helvetica Neue", "Noto Sans", "DejaVu Sans"}, Font.SANS_SERIF);
     static final String MONO_FONT = pickFont(new String[]{"SF Mono", "Menlo", "Consolas", "DejaVu Sans Mono", "Monaco"}, Font.MONOSPACED);
+    static boolean fontsRegistered;
+    /** Register the bundled Inter TTFs (assets/fonts next to the jar/app) so the UI uses Inter everywhere. */
+    static void registerBundledFonts() {
+        if (fontsRegistered) return;
+        fontsRegistered = true;
+        java.util.List<Path> dirs = new java.util.ArrayList<>();
+        dirs.add(Path.of("assets/fonts"));
+        dirs.add(ClamySettings.DATA_DIR.resolve("assets/fonts"));
+        try {
+            Path code = Path.of(ClamyApp.class.getProtectionDomain().getCodeSource().getLocation().toURI());
+            Path dir = Files.isDirectory(code) ? code : code.getParent();
+            if (dir != null) { dirs.add(dir.resolve("assets/fonts")); dirs.add(dir.resolve("fonts")); }
+        } catch (Exception ignored) { }
+        dirs.add(Path.of(System.getProperty("user.home"), "Documents/clamyLauncher/assets/fonts"));
+        for (Path d : dirs) {
+            try {
+                if (!Files.isDirectory(d)) continue;
+                try (var stream = Files.list(d)) {
+                    for (Path f : stream.filter(x -> x.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".ttf")).sorted().toList()) {
+                        try { GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(Font.createFont(Font.TRUETYPE_FONT, f.toFile())); }
+                        catch (Exception ignored) { }
+                    }
+                }
+            } catch (Exception ignored) { }
+        }
+    }
     static String pickFont(String[] candidates, String fallback) {
+        registerBundledFonts();
         try {
             java.util.Set<String> avail = new java.util.HashSet<>(java.util.Arrays.asList(
                     GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()));
@@ -67,6 +94,14 @@ public class ClamyApp extends JFrame {
     }
     static Font font(float size, boolean bold) {
         return new Font(UI_FONT, bold ? Font.BOLD : Font.PLAIN, Math.max(9, (int) Math.round(size * uiScale)));
+    }
+    static Font fontMed(float size) {
+        String fam = "Inter".equals(UI_FONT) ? "Inter Medium" : UI_FONT;
+        return new Font(fam, Font.PLAIN, Math.max(9, (int) Math.round(size * uiScale)));
+    }
+    static Font fontSemi(float size) {
+        if ("Inter".equals(UI_FONT)) return new Font("Inter SemiBold", Font.PLAIN, Math.max(9, (int) Math.round(size * uiScale)));
+        return new Font(UI_FONT, Font.BOLD, Math.max(9, (int) Math.round(size * uiScale)));
     }
     static Font mono(float size) {
         return new Font(MONO_FONT, Font.PLAIN, Math.max(9, (int) Math.round(size * uiScale)));
@@ -78,7 +113,7 @@ public class ClamyApp extends JFrame {
         RoundedButton(String text, boolean primary) {
             super(text); this.primary = primary;
             setFocusPainted(false); setBorderPainted(false); setContentAreaFilled(false);
-            setFont(font(14, true)); setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+            setFont(fontSemi(14)); setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setForeground(primary && !ghost ? Color.WHITE : cText);
             setBorder(new EmptyBorder(10, 18, 10, 18));
             addMouseListener(new MouseAdapter() {
@@ -303,6 +338,8 @@ public class ClamyApp extends JFrame {
     JLabel playGreeting, playSub, playStatus, accountNameLabel, versionInfoLabel, oneClientStatusLabel;
     JComboBox<String> playVersionCombo;
     RoundedButton playButton, stopButton, playInstallButton;
+    RoundedButton oneClientPlayButton;
+    JScrollPane logPane;
     JTextArea logArea;
     ProgressMeter progressMeter;
     JLabel logPhaseLabel;
@@ -332,7 +369,7 @@ public class ClamyApp extends JFrame {
         JLabel l = new JLabel(t); l.setFont(font(size, bold)); l.setForeground(c); return l;
     }
     static JLabel lbl(String t, float size, boolean bold) { return lbl(t, size, bold, cText); }
-    static JLabel muted(String t, float size) { return lbl(t, size, false, cMuted); }
+    static JLabel muted(String t, float size) { JLabel l = new JLabel(t); l.setFont(fontMed(size)); l.setForeground(cMuted); return l; }
     static JTextArea bodyText(String text, float size) {
         int rows = Math.max(1, Math.min(4, (int) Math.ceil(text.length() / 88.0)));
         JTextArea ta = new JTextArea(text, rows, 110);
@@ -378,7 +415,11 @@ public class ClamyApp extends JFrame {
         }
     }
     void setProgress(String phase, int done, int total) {
-        SwingUtilities.invokeLater(() -> { if (progressMeter != null) progressMeter.set(done, total, phase); });
+        SwingUtilities.invokeLater(() -> {
+            if (progressMeter != null) progressMeter.set(done, total, phase);
+            if (logPhaseLabel != null && phase != null && !phase.isBlank())
+                logPhaseLabel.setText(total > 0 ? phase + " — " + done + " / " + total : phase);
+        });
     }
     LauncherEngine.Progress engineProgress() {
         return new LauncherEngine.Progress() {
@@ -403,6 +444,28 @@ public class ClamyApp extends JFrame {
         if (!isMacAqua()) { f.setBackground(cCard); f.setForeground(cText); f.setCaretColor(cText); }
     }
     JLabel sectionTitle(String t) { JLabel l = lbl(t, 20, true); return l; }
+    /** Wrap long page bodies so nothing is ever clipped — every page scrolls. */
+    JScrollPane scrollable(JComponent content) {
+        JScrollPane sp = new JScrollPane(content);
+        sp.setBorder(null); sp.setOpaque(false);
+        sp.getViewport().setOpaque(false);
+        sp.getVerticalScrollBar().setUnitIncrement(24);
+        sp.setHorizontalScrollBarPolicy(JScrollPane.HORIZONTAL_SCROLLBAR_NEVER);
+        // Keep the content exactly as wide as the viewport (two-pass: width first, then
+        // re-measure height) so wrapping text re-wraps instead of clipping on the right.
+        // JViewport sizes its view from the preferred size, so track the viewport width there.
+        sp.getViewport().addComponentListener(new java.awt.event.ComponentAdapter() {
+            public void componentResized(java.awt.event.ComponentEvent e) {
+                int w = sp.getViewport().getWidth();
+                if (w <= 0) return;
+                content.setPreferredSize(new Dimension(w, content.getPreferredSize().height));
+                content.doLayout();
+                content.setPreferredSize(new Dimension(w, content.getPreferredSize().height));
+                sp.getViewport().revalidate();
+            }
+        });
+        return sp;
+    }
     JPanel pageShell(String title, String subtitle) {
         JPanel p = new JPanel(new BorderLayout(0, 14)); p.setOpaque(false);
         p.setBorder(new EmptyBorder(20, 22, 16, 22));
@@ -550,7 +613,7 @@ public class ClamyApp extends JFrame {
 
     // ---------- PLAY ----------
     void buildPlayPage() {
-        JPanel page = pageShell("Play", "Pick your account and version — then press the big button.");
+        JPanel page = pageShell("Play", "Choose your name and version, then press Play. That is all there is to it.");
         JPanel body = new JPanel(new BorderLayout(14, 14)); body.setOpaque(false);
 
         // Hero
@@ -598,7 +661,7 @@ public class ClamyApp extends JFrame {
         playButton.setMaximumSize(new Dimension(230, 64));
         playButton.setMinimumSize(new Dimension(230, 64));
         playButton.addActionListener(e -> onPlayPressed());
-        playInstallButton = new RoundedButton("Install / check files");
+        playInstallButton = new RoundedButton("Download missing files");
         playInstallButton.setPreferredSize(new Dimension(230, 40));
         playInstallButton.setMaximumSize(new Dimension(230, 40));
         playInstallButton.setMinimumSize(new Dimension(230, 40));
@@ -616,7 +679,7 @@ public class ClamyApp extends JFrame {
         Card accCard = new Card(); accCard.setLayout(new BorderLayout(10, 8));
         JPanel accTop = row(new PixelFace(settings.accountName, 46), col(lbl("YOUR ACCOUNT", 11.5f, true, cMuted), lbl(settings.accountName, 17, true)));
         accCard.add(accTop, BorderLayout.NORTH);
-        accCard.add(wrapped("Works for single-player and offline-mode servers.", 12, cMuted, 205), BorderLayout.CENTER);
+        accCard.add(wrapped("Your name in single-player and offline-mode servers.", 12, cMuted, 205), BorderLayout.CENTER);
         JPanel accBtns = row();
         RoundedButton addAcc = new RoundedButton("Add name"); addAcc.addActionListener(e -> addAccountDialog());
         RoundedButton swAcc = new RoundedButton("Switch"); swAcc.addActionListener(e -> showAccountsDialog());
@@ -626,9 +689,22 @@ public class ClamyApp extends JFrame {
         mid.add(accCard);
 
         Card verCard = new Card(); verCard.setLayout(new BorderLayout(0, 8));
-        verCard.add(col(lbl("MINECRAFT VERSION", 11.5f, true, cMuted), lbl("What will launch?", 17, true)), BorderLayout.NORTH);
+        verCard.add(col(lbl("MINECRAFT VERSION", 11.5f, true, cMuted), lbl("Choose your version", 17, true)), BorderLayout.NORTH);
         playVersionCombo = new JComboBox<>();
         styleDarkCombo(playVersionCombo);
+        playVersionCombo.setRenderer(new DefaultListCellRenderer() {
+            public Component getListCellRendererComponent(JList<?> list, Object value, int index, boolean sel, boolean focus) {
+                JLabel l = (JLabel) super.getListCellRendererComponent(list, value, index, sel, focus);
+                String id = value == null ? "" : value.toString();
+                if ("oneclient".equals(id)) {
+                    var ocInfo = engine.oneClientInstanceInfo(settings.gameDir());
+                    l.setText(ocInfo != null ? "OneClient — Minecraft " + ocInfo.minecraftVersion() + " (installed)" : "OneClient");
+                } else {
+                    l.setText(id + (engine.isInstalled(settings.gameDir(), id) ? "" : "  (not downloaded yet)"));
+                }
+                return l;
+            }
+        });
         playVersionCombo.setFont(font(14, false));
         playVersionCombo.addActionListener(e -> {
             String sel = (String) playVersionCombo.getSelectedItem();
@@ -647,7 +723,15 @@ public class ClamyApp extends JFrame {
         oneClientStatusLabel = wrapped("OneClient runs inside Clamy as the official Modrinth modpack, or as Polyfrost's own app.", 12, cMuted, 205);
         ocCard.add(oneClientStatusLabel, BorderLayout.CENTER);
         JPanel ocBtns = row();
-        RoundedButton ocGo = new RoundedButton("Open OneClient page"); ocGo.addActionListener(e -> showPage("OneClient"));
+        RoundedButton ocGo = new RoundedButton("Get OneClient");
+        oneClientPlayButton = ocGo;
+        ocGo.addActionListener(e -> {
+            var ocInfo = engine.oneClientInstanceInfo(settings.gameDir());
+            if (ocInfo != null) {
+                settings.selectedVersion = "oneclient"; settings.save(); refreshPlay();
+                launchSelected(ocInfo.fabricVersionId(), ocInfo.gameDir());
+            } else showPage("OneClient");
+        });
         ocBtns.add(ocGo);
         ocCard.add(ocBtns, BorderLayout.SOUTH);
         mid.add(ocCard);
@@ -657,14 +741,17 @@ public class ClamyApp extends JFrame {
         Card consoleCard = new Card(); consoleCard.setLayout(new BorderLayout(10, 8));
         progressMeter = new ProgressMeter();
         logDot = new Dot();
-        logPhaseLabel = lbl("What's happening", 14, true);
+        logPhaseLabel = lbl("Activity", 14, true);
         stopButton = new RoundedButton("Stop game");
         stopButton.setEnabled(false);
         stopButton.addActionListener(e -> stopGame());
         RoundedButton openFolderBtn = new RoundedButton("Open game folder");
         openFolderBtn.addActionListener(e -> openFolder(settings.gameDir()));
         JPanel consoleHead = new JPanel(new BorderLayout(10, 0)); consoleHead.setOpaque(false);
-        JPanel logTitle = row(logDot, logPhaseLabel); consoleHead.add(logTitle, BorderLayout.WEST);
+        JCheckBox detailsCb = new JCheckBox("Show details");
+        detailsCb.setForeground(cText); detailsCb.setOpaque(false); detailsCb.setFont(font(12.5f, false));
+        detailsCb.addActionListener(e -> { if (logPane != null) { logPane.setVisible(detailsCb.isSelected()); consoleCard.revalidate(); consoleCard.repaint(); } });
+        JPanel logTitle = row(logDot, logPhaseLabel, detailsCb); consoleHead.add(logTitle, BorderLayout.WEST);
         JPanel ch = row(progressMeter, stopButton, openFolderBtn);
         consoleHead.add(ch, BorderLayout.EAST);
         consoleCard.add(consoleHead, BorderLayout.NORTH);
@@ -675,12 +762,13 @@ public class ClamyApp extends JFrame {
         logArea.setBorder(new EmptyBorder(10, 12, 10, 12));
         logArea.setText(logHistory.toString());
         JScrollPane sp = new JScrollPane(logArea);
+        logPane = sp; sp.setVisible(false);
         sp.setBorder(BorderFactory.createLineBorder(cLine));
         sp.setPreferredSize(new Dimension(0, 150));
         consoleCard.add(sp, BorderLayout.CENTER);
         body.add(consoleCard, BorderLayout.SOUTH);
 
-        page.add(body, BorderLayout.CENTER);
+        page.add(scrollable(body), BorderLayout.CENTER);
         pages.put("Play", page);
     }
 
@@ -707,21 +795,25 @@ public class ClamyApp extends JFrame {
         boolean isOc = "oneclient".equals(sel);
         var oc = engine.oneClientInstanceInfo(settings.gameDir());
         if (isOc && oc != null) {
+            if (playButton != null) playButton.setText("▶  PLAY ONECLIENT");
             playSub.setText("OneClient  •  Minecraft " + oc.minecraftVersion() + "  •  Fabric inside Clamy");
             playStatus.setText("<html><font color='#7CFFB2'>●</font>&nbsp; Installed — press PLAY</html>");
             if (versionInfoLabel != null) versionInfoLabel.setText("OneClient (Modrinth modpack)");
         } else if (sel != null && !sel.isBlank()) {
             boolean inst = engine.isInstalled(settings.gameDir(), sel);
             playSub.setText("Minecraft " + sel + (sel.toLowerCase(Locale.ROOT).contains("fabric") ? "  •  with Fabric loader" : ""));
-            playStatus.setText(inst ? "<html><font color='#7CFFB2'>●</font>&nbsp; Installed — press PLAY</html>"
-                                   : "<html><font color='#FFC24D'>●</font>&nbsp; Not installed yet — press Install / check files</html>");
+            if (playButton != null) playButton.setText(inst ? "▶  PLAY" : "↓  DOWNLOAD & PLAY");
+            playStatus.setText(inst ? "<html><font color='#7CFFB2'>●</font>&nbsp; Installed — ready to play</html>"
+                                   : "<html><font color='#FFC24D'>●</font>&nbsp; Not downloaded yet — PLAY downloads it first, then starts the game</html>");
             if (versionInfoLabel != null) versionInfoLabel.setText(inst ? "Installed" : "Needs installing");
         } else {
             playSub.setText("No version selected yet");
-            playStatus.setText("<html><font color='#FFC24D'>●</font>&nbsp; Open Versions, pick one, and press Install</html>");
+            if (playButton != null) playButton.setText("Choose a version");
+            playStatus.setText("<html><font color='#FFC24D'>●</font>&nbsp; Open Versions and pick one — PLAY does the rest</html>");
             if (versionInfoLabel != null) versionInfoLabel.setText("None selected");
         }
-        if (oc != null && oneClientStatusLabel != null) oneClientStatusLabel.setText("Installed inside Clamy: Minecraft " + oc.minecraftVersion() + " + Fabric. Pick it in the version box above.");
+        if (oneClientPlayButton != null) oneClientPlayButton.setText(oc != null ? "Play OneClient" : "Get OneClient");
+        if (oc != null && oneClientStatusLabel != null) oneClientStatusLabel.setText("Installed inside Clamy: Minecraft " + oc.minecraftVersion() + " + Fabric. Or pick it in the version box above.");
     }
 
     String selectedPlayVersion() {
@@ -1097,7 +1189,7 @@ public class ClamyApp extends JFrame {
                 wrapped("•  The modpack inside Clamy uses Fabric. Mods live in  minecraft/instances/OneClient/mods  — you can remove or add .jar mods there any time.", 12.5f, cText, 860),
                 wrapped("•  Updating: press Install again after Polyfrost publishes a new modpack build. Clamy skips files you already have.", 12.5f, cText, 860)), BorderLayout.NORTH);
         body.add(notes);
-        page.add(body, BorderLayout.CENTER);
+        page.add(scrollable(body), BorderLayout.CENTER);
         pages.put("OneClient", page);
     }
 
@@ -1331,7 +1423,7 @@ public class ClamyApp extends JFrame {
         textSize.add(tsRow, BorderLayout.CENTER);
         body.add(textSize);
 
-        page.add(body, BorderLayout.CENTER);
+        page.add(scrollable(body), BorderLayout.CENTER);
         pages.put("Customise", page);
     }
 
@@ -1390,8 +1482,10 @@ public class ClamyApp extends JFrame {
         JCheckBox closeCb = new JCheckBox("Close Clamy when the game starts (game keeps running)", settings.closeOnLaunch); closeCb.setForeground(cText); closeCb.setOpaque(false);
         closeCb.setFont(font(13.5f, false));
         closeCb.addActionListener(e -> { settings.closeOnLaunch = closeCb.isSelected(); settings.save(); });
-        winRow.add(closeCb);
-        win.add(winRow, BorderLayout.CENTER);
+        JPanel winCol = new JPanel(); winCol.setOpaque(false); winCol.setLayout(new BoxLayout(winCol, BoxLayout.Y_AXIS));
+        winCol.add(winRow);
+        winCol.add(row(closeCb));
+        win.add(winCol, BorderLayout.CENTER);
         body.add(win); body.add(Box.createVerticalStrut(14));
 
         // Java
@@ -1448,7 +1542,7 @@ public class ClamyApp extends JFrame {
         folder.add(fRow, BorderLayout.CENTER);
         body.add(folder);
 
-        page.add(body, BorderLayout.CENTER);
+        page.add(scrollable(body), BorderLayout.CENTER);
         pages.put("Settings", page);
     }
     static String formatRam(int mb) { return mb >= 1024 ? (mb / 1024.0 == (int) (mb / 1024.0) ? (mb / 1024) + " GB" : String.format("%.1f GB", mb / 1024.0)) + " (" + mb + " MB)" : mb + " MB"; }
@@ -1494,7 +1588,7 @@ public class ClamyApp extends JFrame {
         files.add(fBtns, BorderLayout.CENTER);
         body.add(files);
 
-        page.add(body, BorderLayout.CENTER);
+        page.add(scrollable(body), BorderLayout.CENTER);
         pages.put("About", page);
     }
 
@@ -1553,7 +1647,7 @@ public class ClamyApp extends JFrame {
         var oc = engine.oneClientInstanceInfo(settings.gameDir());
         appendLog(oc != null ? "OneClient is installed inside Clamy (Minecraft " + oc.minecraftVersion() + ")." : "Tip: visit the OneClient page to install the official OneClient modpack inside Clamy.");
         if (settings.selectedVersion != null && !settings.selectedVersion.isBlank())
-            appendLog("Selected version: " + settings.selectedVersion + (engine.isInstalled(settings.gameDir(), settings.selectedVersion) ? " (installed)" : " (not installed yet — press Install / check files)"));
+            appendLog("Selected version: " + settings.selectedVersion + (engine.isInstalled(settings.gameDir(), settings.selectedVersion) ? " (installed)" : " (not downloaded yet — PLAY will download it)"));
         // prefetch manifest quietly so Play/Versions feels instant
         fetchManifestAsync(false);
     }
@@ -1671,6 +1765,8 @@ public class ClamyApp extends JFrame {
             check("subs strip unknowns", LauncherEngine.applySubs("${auth_player_name}/${nope}", Map.of("auth_player_name", "Steve")).equals("Steve/"));
             var s = ClamySettings.load();
             check("settings load defaults sane", s.accounts != null && !s.accounts.isEmpty() && s.ramMb >= 512);
+            boolean hasInter = java.util.Arrays.asList(java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getAvailableFontFamilyNames()).contains("Inter");
+            check("bundled Inter font available (UI_FONT=" + ClamyApp.UI_FONT + ")", hasInter);
             // network soft checks
             try {
                 LauncherEngine eng = new LauncherEngine();

@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data: file:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self';" />
+<title>Clamy</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar">
+    <div class="brand">
+      <img src="../assets/clamyLogo.png" alt="Clamy" class="brand-logo" />
+      <div class="brand-text">
+        <strong>Clamy</strong>
+        <span id="brandVersion">2.0</span>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="play">
+        <svg viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>
+        <span>Play</span>
+      </button>
+      <button class="nav-item" data-page="versions">
+        <svg viewBox="0 0 24 24"><path d="M12 3 3 7.5 12 12l9-4.5L12 3Z"/><path d="m3 12.5 9 4.5 9-4.5"/><path d="m3 17 9 4.5 9-4.5"/></svg>
+        <span>Versions</span>
+      </button>
+      <button class="nav-item" data-page="oneclient">
+        <svg viewBox="0 0 24 24"><path d="m12 3 2.2 5.4L20 10l-4.4 3.6L16.6 20 12 16.9 7.4 20l1-6.4L4 10l5.8-1.6L12 3Z"/></svg>
+        <span>OneClient</span>
+      </button>
+      <button class="nav-item" data-page="look">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="9.5" r="1.2"/><circle cx="15" cy="9.5" r="1.2"/><circle cx="9.5" cy="15" r="1.2"/></svg>
+        <span>Look</span>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9v.09a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1Z"/></svg>
+        <span>Settings</span>
+      </button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="account-chip">
+        <div class="avatar" id="sideAvatar">P</div>
+        <div class="account-meta">
+          <strong id="sideName">Player</strong>
+          <span>Offline account</span>
+        </div>
+      </div>
+      <button class="tiny-link" id="aboutLink">About Clamy</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <div class="topbar-title" id="pageTitle">Play</div>
+      <div class="topbar-right">
+        <span class="pill" id="javaPill"><i class="dot"></i> Checking Java…</span>
+        <span class="pill subtle" id="platformPill">macOS</span>
+      </div>
+    </header>
+
+    <div class="pages">
+      <!-- ---------------------------------------------------------- PLAY -->
+      <section class="page active" id="page-play">
+        <div class="play-grid">
+          <article class="hero">
+            <div class="hero-image"></div>
+            <div class="hero-inner">
+              <div class="eyebrow">MINECRAFT LAUNCHER</div>
+              <h1 id="heroTitle">Ready to play?</h1>
+              <p class="hero-sub" id="heroSub">Pick a version and press play. Clamy handles the rest.</p>
+              <div class="hero-actions">
+                <button class="play-btn" id="playBtn">
+                  <span class="play-icon">▶</span>
+                  <span id="playLabel">PLAY</span>
+                </button>
+                <button class="ghost-btn hidden" id="stopBtn">Stop</button>
+              </div>
+              <div class="hero-status" id="heroStatus"><i class="dot"></i> Checking your version…</div>
+            </div>
+          </article>
+
+          <div class="side-stack">
+            <article class="card compact">
+              <div class="card-head">
+                <span class="card-label">ACCOUNT</span>
+                <span class="card-hint">offline</span>
+              </div>
+              <div class="field-row">
+                <div class="avatar" id="bigAvatar">P</div>
+                <input id="nameInput" class="text-input" maxlength="16" spellcheck="false" placeholder="Your name" />
+              </div>
+              <p class="fine">Used in single-player and offline-mode servers.</p>
+            </article>
+
+            <article class="card compact">
+              <div class="card-head">
+                <span class="card-label">VERSION</span>
+                <button class="text-btn" data-goto="versions">Manage</button>
+              </div>
+              <select id="versionSelect" class="select"></select>
+              <p class="fine" id="versionFine">—</p>
+            </article>
+          </div>
+        </div>
+
+        <article class="card activity">
+          <div class="activity-head">
+            <div class="activity-title">
+              <i class="dot" id="activityDot"></i>
+              <span id="activityText">Idle — everything is ready</span>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="detailsToggle" />
+              <span>Show details</span>
+            </label>
+          </div>
+          <div class="progress"><div class="progress-fill" id="progressFill"></div></div>
+          <pre class="log hidden" id="logBox"></pre>
+        </article>
+      </section>
+
+      <!-- ------------------------------------------------------ VERSIONS -->
+      <section class="page" id="page-versions">
+        <div class="page-head">
+          <div>
+            <h2>Versions</h2>
+            <p>Install any Minecraft release, snapshot or Fabric build.</p>
+          </div>
+          <input id="versionSearch" class="text-input search" placeholder="Search versions…" spellcheck="false" />
+        </div>
+        <div class="version-list" id="versionList"></div>
+      </section>
+
+      <!-- ----------------------------------------------------- ONECLIENT -->
+      <section class="page" id="page-oneclient">
+        <div class="page-head">
+          <div>
+            <h2>OneClient</h2>
+            <p>Polyfrost's client, installed straight into Clamy with Fabric.</p>
+          </div>
+        </div>
+
+        <article class="card oneclient-card">
+          <div class="oc-glow"></div>
+          <div class="oc-body">
+            <div class="oc-badge">ONECLIENT</div>
+            <h3>One client. Every feature.</h3>
+            <p>Clamy installs the official OneClient modpack with Fabric for you — performance mods, QoL tweaks and Polyfrost's interface, ready in one click.</p>
+            <div class="oc-actions">
+              <button class="btn primary" id="oneClientBtn">Install OneClient</button>
+              <button class="btn ghost" id="oneClientSite">Visit onepolyfrost.com</button>
+            </div>
+            <p class="fine" id="oneClientStatus">Not installed yet.</p>
+          </div>
+        </article>
+
+        <div class="info-grid">
+          <article class="card info">
+            <h4>Built on Fabric</h4>
+            <p>Uses the official Fabric loader, so you can add your own mods alongside OneClient.</p>
+          </article>
+          <article class="card info">
+            <h4>Your worlds stay put</h4>
+            <p>OneClient runs in the same game folder, so worlds and settings are shared with vanilla.</p>
+          </article>
+          <article class="card info">
+            <h4>Play from the Play tab</h4>
+            <p>Once installed it appears in your version list — pick it and press Play.</p>
+          </article>
+        </div>
+      </section>
+
+      <!-- ---------------------------------------------------------- LOOK -->
+      <section class="page" id="page-look">
+        <div class="page-head">
+          <div>
+            <h2>Look</h2>
+            <p>Make Clamy yours. Changes apply instantly.</p>
+          </div>
+        </div>
+
+        <article class="card block">
+          <h4>Accent colour</h4>
+          <p class="fine">Buttons, highlights and the play glow.</p>
+          <div class="swatches" id="swatches"></div>
+          <div class="inline-row">
+            <input type="color" id="accentPicker" class="color-input" />
+            <input id="accentHex" class="text-input mono" maxlength="7" spellcheck="false" />
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Background</h4>
+          <p class="fine">Use the Clamy artwork or a clean solid dark theme.</p>
+          <div class="segmented" id="bgStyle">
+            <button data-style="Image">Artwork</button>
+            <button data-style="Solid">Solid</button>
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Interface size</h4>
+          <p class="fine">Scale the whole interface up or down.</p>
+          <div class="slider-row">
+            <input type="range" id="uiScale" min="0.85" max="1.25" step="0.05" />
+            <span class="mono" id="uiScaleValue">100%</span>
+          </div>
+        </article>
+      </section>
+
+      <!-- ------------------------------------------------------ SETTINGS -->
+      <section class="page" id="page-settings">
+        <div class="page-head">
+          <div>
+            <h2>Settings</h2>
+            <p>Java, memory, screen and game files.</p>
+          </div>
+        </div>
+
+        <article class="card block">
+          <h4>Java</h4>
+          <p class="fine" id="javaInfo">Detecting…</p>
+          <div class="inline-row">
+            <input id="javaPath" class="text-input mono" placeholder="Automatic — Clamy finds or downloads Java" spellcheck="false" />
+            <button class="btn ghost" id="javaPick">Choose…</button>
+            <button class="btn ghost" id="javaReset">Automatic</button>
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Memory</h4>
+          <p class="fine">How much RAM Minecraft may use. 4 GB is a good default.</p>
+          <div class="slider-row">
+            <input type="range" id="ramRange" min="1024" max="16384" step="512" />
+            <span class="mono" id="ramValue">4096 MB</span>
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Window</h4>
+          <p class="fine">Starting size of the Minecraft window.</p>
+          <div class="inline-row">
+            <input id="resWidth" class="text-input mono small" type="number" min="320" max="7680" />
+            <span class="times">×</span>
+            <input id="resHeight" class="text-input mono small" type="number" min="240" max="4320" />
+            <button class="btn ghost" id="resPreset">854 × 480</button>
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Game folder</h4>
+          <p class="fine">Versions, worlds, mods and settings live here.</p>
+          <div class="inline-row">
+            <input id="gameDir" class="text-input mono" spellcheck="false" />
+            <button class="btn ghost" id="gameDirPick">Choose…</button>
+          </div>
+        </article>
+
+        <article class="card block">
+          <h4>Extra startup options</h4>
+          <p class="fine">Advanced: passed straight to Java. Leave empty unless you know you need it.</p>
+          <input id="jvmArgs" class="text-input mono" spellcheck="false" placeholder="-XX:+UseG1GC" />
+        </article>
+
+        <label class="check-row card block">
+          <input type="checkbox" id="closeOnLaunch" />
+          <span>Close Clamy when the game starts</span>
+        </label>
+
+        <div class="footer-note" id="footerNote">Clamy 2.0</div>
+      </section>
+    </div>
+  </main>
+</div>
+
+<!-- About modal -->
+<div class="modal hidden" id="aboutModal">
+  <div class="modal-card">
+    <img src="../assets/clamyLogo.png" alt="" class="modal-logo" />
+    <h3>Clamy</h3>
+    <p class="fine" id="aboutVersion">Version 2.0</p>
+    <p>A simple, modern Minecraft launcher built with Rust and Electron. Offline accounts, OneClient support and one-click installs.</p>
+    <div class="modal-actions">
+      <button class="btn ghost" id="aboutClose">Close</button>
+      <button class="btn primary" id="aboutSite">Website</button>
+    </div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

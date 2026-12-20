@@ -17,6 +17,8 @@ rm -rf "$WORK"
 mkdir -p "$WORK/app-input/assets" "$WORK/dist-arm"
 cp Clamy.jar "$WORK/app-input/"
 cp assets/logo.png assets/background.png "$WORK/app-input/assets/"
+mkdir -p "$WORK/app-input/assets/fonts"
+cp assets/fonts/*.ttf "$WORK/app-input/assets/fonts/" 2>/dev/null || true
 
 jpackage --type app-image --name Clamy \
   --input "$WORK/app-input" --main-jar Clamy.jar --main-class ClamyApp \

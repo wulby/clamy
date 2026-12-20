@@ -163,6 +163,15 @@ public class LauncherEngine {
         try {
             Files.createDirectories(dir);
             Path jsonFile = dir.resolve(id + ".json");
+            if (versionUrl == null && !Files.exists(jsonFile)) {
+                // Play button passes no URL for a version that has never been downloaded —
+                // resolve it from Mojang's manifest instead of failing on the missing JSON.
+                log("Looking up “" + id + "” in Mojang's version list…");
+                String found = fetchManifest().versions().stream().filter(v -> v.id().equals(id)).findFirst()
+                        .map(VersionEntry::url).orElse(null);
+                if (found == null) throw new EngineException("Minecraft “" + id + "” was not found in Mojang's version list. Open Versions and pick one there.");
+                versionUrl = found;
+            }
             if (versionUrl != null) {
                 log("Checking “" + id + "” details from Mojang…");
                 String text = fetchText(versionUrl);
@@ -292,8 +301,14 @@ public class LauncherEngine {
             }
             Map<String,Object> feats = Json.get(r, "features");
             if (!feats.isEmpty()) {
-                for (var f : feats.entrySet())
-                    if (f.getKey().equals("has_custom_resolution") && !(f.getValue() instanceof Boolean b && b == customRes)) match = false;
+                // Clamy only ever provides the custom-resolution feature. Demo/quick-play
+                // features must NOT match, or every variant expands at once and the game
+                // crashes with "Only one quick play option can be specified".
+                for (var f : feats.entrySet()) {
+                    boolean want = f.getValue() instanceof Boolean b ? b : true;
+                    boolean have = f.getKey().equals("has_custom_resolution") && customRes;
+                    if (want != have) match = false;
+                }
             }
             if (match) result = "allow".equals(Json.getStr(r, "action"));
         }
@@ -346,7 +361,11 @@ public class LauncherEngine {
 
     private List<Path> classpathOf(Path gameDir, Map<String,Object> version) {
         List<Path> cp = new ArrayList<>();
-        for (LibItem it : collectLibraries(gameDir, version)) if (!it.nativeJar()) cp.add(it.dest());
+        // Include natives jars on the classpath too: modern LWJGL/Netty/JNA extract their
+        // libraries from classpath resources themselves (SharedLibraryExtractPath), and
+        // excluding them caused "Failed to locate library: liblwjgl.dylib" crashes.
+        // Extraction to the natives folder still happens as a fallback for older versions.
+        for (LibItem it : collectLibraries(gameDir, version)) cp.add(it.dest());
         return cp;
     }
 
@@ -454,7 +473,11 @@ public class LauncherEngine {
         subs.put("game_directory", runDir.toString());
         subs.put("assets_root", gameDir.resolve("assets").toString());
         Map<String,Object> ai = Json.get(version, "assetIndex");
-        subs.put("asset_index_name", Json.getStr(ai, "id") != null ? Json.getStr(ai, "id") : "legacy");
+        // Mojang's placeholder is ${assets_index_name} (with an "s") — using the wrong
+        // name expanded to "" and the game failed with "Can't open the resource index file: .json".
+        String assetIndexId = Json.getStr(ai, "id") != null ? Json.getStr(ai, "id") : "legacy";
+        subs.put("assets_index_name", assetIndexId);
+        subs.put("asset_index_name", assetIndexId);
         subs.put("game_assets", gameDir.resolve("assets").toString());
         subs.put("library_directory", gameDir.resolve("libraries").toString());
         subs.put("natives_directory", nativesDir.toString());
