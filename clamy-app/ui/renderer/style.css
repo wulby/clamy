@@ -35,9 +35,7 @@ body::before {
   content: "";
   position: fixed;
   inset: 0;
-  background:
-    radial-gradient(900px 500px at 12% -10%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 65%),
-    radial-gradient(800px 500px at 100% 110%, rgba(255, 255, 255, 0.06), transparent 60%);
+  background: radial-gradient(900px 500px at 12% -10%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 65%);
   pointer-events: none;
   z-index: 0;
 }
@@ -46,11 +44,9 @@ body.has-artwork::after {
   content: "";
   position: fixed;
   inset: 0;
-  background:
-    linear-gradient(180deg, rgba(8, 3, 4, 0.74), rgba(8, 3, 4, 0.9)),
-    url("../assets/clamyBG.png") center / cover no-repeat;
-  opacity: 0.55;
-  filter: saturate(0.85);
+  background: url("../assets/clamyBG.png") center / cover no-repeat;
+  opacity: 0.42;
+  filter: saturate(0.8);
   pointer-events: none;
   z-index: 0;
 }
@@ -76,7 +72,7 @@ body.has-artwork::after {
   gap: 26px;
   padding: 26px 16px 18px;
   border-right: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.012));
+  background: rgba(255, 255, 255, 0.028);
   backdrop-filter: blur(24px);
   -webkit-app-region: drag;
 }
@@ -103,7 +99,7 @@ body.has-artwork::after {
 .nav-item:hover { background: rgba(255, 255, 255, 0.05); color: var(--text); }
 .nav-item.active {
   color: var(--text);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 26%, transparent), color-mix(in srgb, var(--accent) 6%, transparent));
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent);
 }
 .nav-item.active svg { stroke: var(--accent-2); }
@@ -121,7 +117,7 @@ body.has-artwork::after {
   width: 34px; height: 34px; flex: none;
   display: grid; place-items: center;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   font-weight: 700; font-size: 14px; text-transform: uppercase;
   box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 40%, transparent);
 }
@@ -163,7 +159,7 @@ body.mac .topbar { padding-left: 92px; }
 .card {
   border-radius: var(--radius);
   border: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(32, 16, 20, 0.72), rgba(16, 8, 10, 0.8));
+  background: rgba(24, 12, 15, 0.78);
   box-shadow: var(--shadow);
   backdrop-filter: blur(22px) saturate(1.2);
   padding: 20px;
@@ -192,9 +188,7 @@ body.mac .topbar { padding-left: 92px; }
 .hero::after {
   content: "";
   position: absolute; inset: 0;
-  background:
-    linear-gradient(180deg, rgba(8, 3, 4, 0.25) 0%, rgba(8, 3, 4, 0.55) 45%, rgba(8, 3, 4, 0.92) 100%),
-    linear-gradient(90deg, rgba(8, 3, 4, 0.65), transparent 60%);
+  background: linear-gradient(180deg, rgba(8, 3, 4, 0.35) 0%, rgba(8, 3, 4, 0.62) 45%, rgba(8, 3, 4, 0.94) 100%);
 }
 .hero-inner { position: relative; z-index: 2; padding: 34px 34px 30px; display: flex; flex-direction: column; height: 100%; }
 .eyebrow { font-size: 10.5px; font-weight: 700; letter-spacing: 2px; color: color-mix(in srgb, var(--accent-2) 85%, white); margin-bottom: 14px; }
@@ -206,7 +200,7 @@ body.mac .topbar { padding-left: 92px; }
   display: inline-flex; align-items: center; gap: 12px;
   height: 60px; padding: 0 30px;
   border: 0; border-radius: 18px;
-  background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   color: #fff; font: 600 17px Inter, sans-serif; letter-spacing: 0.6px;
   cursor: pointer;
   box-shadow: 0 18px 44px color-mix(in srgb, var(--accent) 42%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.28);
@@ -281,7 +275,7 @@ body.mac .topbar { padding-left: 92px; }
 .progress-fill {
   height: 100%; width: 0%;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent), var(--accent-2));
+  background: var(--accent);
   box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 60%, transparent);
   transition: width 0.25s ease;
 }
@@ -335,7 +329,7 @@ body.mac .topbar { padding-left: 92px; }
   transition: background 0.14s ease, transform 0.14s ease;
 }
 .btn:hover { background: rgba(255, 255, 255, 0.11); }
-.btn.primary { border: 0; background: linear-gradient(135deg, var(--accent), var(--accent-2)); font-weight: 600; box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 32%, transparent); }
+.btn.primary { border: 0; background: var(--accent); font-weight: 600; box-shadow: 0 10px 26px color-mix(in srgb, var(--accent) 32%, transparent); }
 .btn.primary:hover { filter: brightness(1.06); }
 .btn:disabled { opacity: 0.5; cursor: default; }
 
@@ -343,7 +337,7 @@ body.mac .topbar { padding-left: 92px; }
 .oneclient-card { position: relative; overflow: hidden; padding: 30px; }
 .oc-glow {
   position: absolute; width: 420px; height: 420px; right: -120px; top: -160px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 45%, transparent), transparent 65%);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   filter: blur(20px); pointer-events: none;
 }
 .oc-body { position: relative; max-width: 620px; }
@@ -396,7 +390,7 @@ body.mac .topbar { padding-left: 92px; }
 
 /* ------------------------------------------------------------------ modal */
 .modal { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(0, 0, 0, 0.62); backdrop-filter: blur(8px); animation: page-in 0.2s ease both; }
-.modal-card { width: min(420px, 90vw); padding: 30px; border-radius: 24px; border: 1px solid var(--line); background: linear-gradient(180deg, #1a0b0e, #100608); box-shadow: var(--shadow); text-align: center; }
+.modal-card { width: min(420px, 90vw); padding: 30px; border-radius: 24px; border: 1px solid var(--line); background: #160a0d; box-shadow: var(--shadow); text-align: center; }
 .modal-logo { width: 64px; height: 64px; border-radius: 18px; margin-bottom: 12px; }
 .modal-card h3 { margin: 0; font-size: 22px; }
 .modal-card p { color: var(--muted); font-size: 13px; line-height: 1.55; }
@@ -455,9 +449,7 @@ body.mac .topbar { padding-left: 92px; }
   position: fixed; top: 0; right: 0; bottom: 0; z-index: 61;
   width: min(440px, 94vw);
   display: flex; flex-direction: column;
-  background:
-    radial-gradient(420px 240px at 100% 0%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 70%),
-    linear-gradient(180deg, rgba(26, 12, 16, 0.975), rgba(12, 6, 8, 0.99));
+  background: #150a0d;
   border-left: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: -34px 0 90px rgba(0, 0, 0, 0.6);
   transform: translateX(104%);
@@ -490,23 +482,21 @@ body.mac .topbar { padding-left: 92px; }
   padding: 10px 0 12px;
   border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.09);
-  background:
-    radial-gradient(80% 62% at 50% 34%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 70%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015));
+  background: rgba(255, 255, 255, 0.045);
   overflow: hidden;
 }
 .skin-stage::after {
   content: "";
   position: absolute; left: 50%; bottom: 30px;
   width: 190px; height: 46px; margin-left: -95px;
-  background: radial-gradient(50% 50% at 50% 50%, rgba(0, 0, 0, 0.55), transparent 72%);
-  filter: blur(4px);
+  background: rgba(0, 0, 0, 0.45);
+  filter: blur(6px);
   pointer-events: none;
 }
 .skin-glow {
   position: absolute; width: 240px; height: 240px; left: 50%; top: 42%;
   margin: -120px 0 0 -120px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--accent) 34%, transparent), transparent 66%);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
   filter: blur(18px);
   pointer-events: none;
 }
@@ -558,7 +548,7 @@ body.mac .topbar { padding-left: 92px; }
   display: flex; flex-direction: column; align-items: center; gap: 2px;
   min-width: 0; padding: 6px 4px 5px;
   border-radius: 14px; border: 1px solid var(--line);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.018));
+  background: rgba(255, 255, 255, 0.04);
   color: var(--muted);
   font: 500 10.5px Inter, sans-serif;
   cursor: pointer;
