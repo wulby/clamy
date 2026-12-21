@@ -315,7 +315,7 @@ async function installVersion(version, button) {
     toast(`${version} is ready to play`, 'success');
   } catch (e) {
     setActivity('Install failed', 'idle');
-    toast(e.message, 'error');
+    toast(`Could not download ${version}: ${e.message}. Check your connection and press Play again — Clamy resumes where it stopped.`, 'error');
   } finally {
     state.busy = false;
     if (button) button.disabled = false;

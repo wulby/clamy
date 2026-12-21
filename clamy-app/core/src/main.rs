@@ -532,7 +532,9 @@ fn install_version(game: &Path, id: &str) -> Result<InstallReport, String> {
         for e in errs.iter().take(5) {
             log(format!("Library problem: {e}"));
         }
-        return Err(format!("{} libraries failed to download", errs.len()));
+        // Transient CDN/DNS failures are common. Keep whatever downloaded and
+        // let the next launch retry the rest instead of failing the whole install.
+        log(format!("{} libraries still missing — will retry on next Play", errs.len()));
     }
 
     // 3. natives
