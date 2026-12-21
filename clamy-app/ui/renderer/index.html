@@ -42,7 +42,7 @@
 
     <div class="sidebar-foot">
       <div class="account-chip">
-        <div class="avatar" id="sideAvatar">P</div>
+        <button type="button" class="avatar avatar-btn" id="sideAvatar" title="Open your skin">P</button>
         <div class="account-meta">
           <strong id="sideName">Player</strong>
           <span>Offline account</span>
@@ -86,13 +86,13 @@
             <article class="card compact">
               <div class="card-head">
                 <span class="card-label">ACCOUNT</span>
-                <span class="card-hint">offline</span>
+                <button type="button" class="text-btn" id="openSkinDrawer">Change skin</button>
               </div>
               <div class="field-row">
-                <div class="avatar" id="bigAvatar">P</div>
+                <button type="button" class="avatar avatar-btn" id="bigAvatar" title="Open your skin">P</button>
                 <input id="nameInput" class="text-input" maxlength="16" spellcheck="false" placeholder="Your name" />
               </div>
-              <p class="fine">Used in single-player and offline-mode servers.</p>
+              <p class="fine">Offline account — used in single-player and offline-mode servers.</p>
             </article>
 
             <article class="card compact">
@@ -275,6 +275,74 @@
     </div>
   </main>
 </div>
+
+
+<!-- Skin drawer -->
+<div class="drawer-backdrop hidden" id="skinBackdrop"></div>
+<aside class="drawer" id="skinDrawer" aria-hidden="true">
+  <header class="drawer-head">
+    <div>
+      <div class="card-label">YOUR SKIN</div>
+      <h3 id="drawerTitle">Skin</h3>
+    </div>
+    <button type="button" class="icon-btn" id="skinClose" title="Close">✕</button>
+  </header>
+
+  <div class="drawer-body" id="skinMain">
+    <div class="skin-stage" id="skinStage">
+      <div class="skin-glow"></div>
+      <span class="skin-badge" id="skinModelBadge">DEFAULT</span>
+      <canvas id="skinCanvas" class="skin-canvas" width="180" height="340"></canvas>
+      <div class="segmented tiny skin-view-toggle" id="skinView">
+        <button type="button" data-view="front" class="active">Front</button>
+        <button type="button" data-view="back">Back</button>
+      </div>
+    </div>
+
+    <div class="skin-summary">
+      <div class="skin-summary-text">
+        <strong id="skinName">Default skin</strong>
+        <span id="skinSub">Steve — no custom skin yet</span>
+      </div>
+      <span class="chip" id="skinChip">64 × 64</span>
+    </div>
+
+    <div class="skin-actions">
+      <button type="button" class="btn primary" id="skinGalleryBtn">Choose from gallery</button>
+      <button type="button" class="btn ghost" id="skinFolderBtn">Browse folders…</button>
+    </div>
+    <button type="button" class="skin-drop-hint" id="skinFileBtn">…or pick a single PNG file — you can also drop a skin anywhere in this drawer</button>
+    <p class="skin-status" id="skinStatus"></p>
+
+    <div class="skin-section" id="skinSavedSection">
+      <div class="skin-section-head">
+        <span class="card-label">SAVED SKINS</span>
+        <span class="card-hint" id="skinSavedCount"></span>
+      </div>
+      <div class="skin-tile-grid" id="skinSavedGrid"></div>
+      <p class="fine hidden" id="skinSavedEmpty">Skins you import are kept here — click one to switch back to it.</p>
+    </div>
+
+    <button type="button" class="btn ghost danger hidden" id="skinRemoveBtn">Use default skin</button>
+  </div>
+
+  <div class="drawer-body hidden" id="skinPicker">
+    <button type="button" class="back-btn" id="skinPickerBack">← Back to your skin</button>
+    <div class="segmented tiny" id="skinPickerTabs">
+      <button type="button" data-skin-tab="gallery" class="active">Gallery</button>
+      <button type="button" data-skin-tab="folder">Folders</button>
+    </div>
+    <p class="fine" id="skinPickerNote"></p>
+    <div class="folder-row hidden" id="skinFolderRow">
+      <button type="button" class="btn ghost" id="skinPickFolder">Choose folder…</button>
+      <span class="folder-name" id="skinFolderName"></span>
+    </div>
+    <div class="skin-tile-grid picker" id="skinPickGrid"></div>
+    <div class="empty-note hidden" id="skinPickEmpty"></div>
+  </div>
+
+  <div class="drawer-drop hidden" id="skinDropVeil"><span>Drop to import skin</span></div>
+</aside>
 
 <!-- About modal -->
 <div class="modal hidden" id="aboutModal">

@@ -554,6 +554,569 @@ $('#aboutModal').addEventListener('click', (e) => {
   if (e.target.id === 'aboutModal') $('#aboutModal').classList.add('hidden');
 });
 
+// ------------------------------------------------------------------ skin drawer
+const DEFAULT_SKIN_URL = '../assets/default-skin.png';
+
+const skin = {
+  open: false,
+  data: null,          // { skin, saved, sync }
+  view: 'front',
+  img: null,
+  model: 'classic',
+  busy: false,
+  pickerOpen: false,
+  pickerTab: 'gallery',
+  pickerToken: 0,
+  renderToken: 0,
+  gallery: null,       // null = not scanned yet
+  folder: null,        // { dir, name, items }
+  imgCache: new Map(),
+  dragDepth: 0
+};
+
+// --- tiny 3D renderer: maps the 64x64 skin texture onto the player's boxes ---
+const SKIN_FACES = ['front', 'right', 'back', 'left', 'top', 'bottom'];
+const SKIN_NORMALS = {
+  front: [0, 0, 1], back: [0, 0, -1],
+  right: [-1, 0, 0], left: [1, 0, 0],
+  top: [0, 1, 0], bottom: [0, -1, 0]
+};
+
+// Texture rectangles [u, v, w, h] inside the 64x64 skin, per box face and layer.
+const SKIN_UV = {
+  head: {
+    base:    { top: [8, 0, 8, 8],   bottom: [16, 0, 8, 8],  right: [0, 8, 8, 8],   front: [8, 8, 8, 8],   left: [16, 8, 8, 8],  back: [24, 8, 8, 8] },
+    overlay: { top: [40, 0, 8, 8],  bottom: [48, 0, 8, 8],  right: [32, 8, 8, 8],  front: [40, 8, 8, 8],  left: [48, 8, 8, 8],  back: [56, 8, 8, 8] }
+  },
+  body: {
+    base:    { top: [20, 16, 8, 4], bottom: [28, 16, 8, 4], right: [16, 20, 4, 12], front: [20, 20, 8, 12], left: [28, 20, 4, 12], back: [32, 20, 8, 12] },
+    overlay: { top: [20, 32, 8, 4], bottom: [28, 32, 8, 4], right: [16, 36, 4, 12], front: [20, 36, 8, 12], left: [28, 36, 4, 12], back: [32, 36, 8, 12] }
+  },
+  armR: {
+    base:    { top: [44, 16, 4, 4], bottom: [48, 16, 4, 4], right: [40, 20, 4, 12], front: [44, 20, 4, 12], left: [48, 20, 4, 12], back: [52, 20, 4, 12] },
+    overlay: { top: [44, 32, 4, 4], bottom: [48, 32, 4, 4], right: [40, 36, 4, 12], front: [44, 36, 4, 12], left: [48, 36, 4, 12], back: [52, 36, 4, 12] },
+    slim: {
+      base:    { top: [44, 16, 3, 4], bottom: [47, 16, 3, 4], right: [40, 20, 4, 12], front: [44, 20, 3, 12], left: [47, 20, 4, 12], back: [51, 20, 3, 12] },
+      overlay: { top: [44, 32, 3, 4], bottom: [47, 32, 3, 4], right: [40, 36, 4, 12], front: [44, 36, 3, 12], left: [47, 36, 4, 12], back: [51, 36, 3, 12] }
+    }
+  },
+  armL: {
+    base:    { top: [36, 48, 4, 4], bottom: [40, 48, 4, 4], right: [32, 52, 4, 12], front: [36, 52, 4, 12], left: [40, 52, 4, 12], back: [44, 52, 4, 12] },
+    overlay: { top: [52, 48, 4, 4], bottom: [56, 48, 4, 4], right: [48, 52, 4, 12], front: [52, 52, 4, 12], left: [56, 52, 4, 12], back: [60, 52, 4, 12] },
+    slim: {
+      base:    { top: [36, 48, 3, 4], bottom: [39, 48, 3, 4], right: [32, 52, 4, 12], front: [36, 52, 3, 12], left: [39, 52, 4, 12], back: [43, 52, 3, 12] },
+      overlay: { top: [52, 48, 3, 4], bottom: [55, 48, 3, 4], right: [48, 52, 4, 12], front: [52, 52, 3, 12], left: [55, 52, 4, 12], back: [59, 52, 3, 12] }
+    }
+  },
+  legR: {
+    base:    { top: [4, 16, 4, 4], bottom: [8, 16, 4, 4], right: [0, 20, 4, 12], front: [4, 20, 4, 12], left: [8, 20, 4, 12], back: [12, 20, 4, 12] },
+    overlay: { top: [4, 32, 4, 4], bottom: [8, 32, 4, 4], right: [0, 36, 4, 12], front: [4, 36, 4, 12], left: [8, 36, 4, 12], back: [12, 36, 4, 12] }
+  },
+  legL: {
+    base:    { top: [20, 48, 4, 4], bottom: [24, 48, 4, 4], right: [16, 52, 4, 12], front: [20, 52, 4, 12], left: [24, 52, 4, 12], back: [28, 52, 4, 12] },
+    overlay: { top: [4, 48, 4, 4], bottom: [8, 48, 4, 4], right: [0, 52, 4, 12], front: [4, 52, 4, 12], left: [8, 52, 4, 12], back: [12, 52, 4, 12] }
+  }
+};
+
+function skinParts(model) {
+  const aw = model === 'slim' ? 3 : 4;
+  return [
+    { uv: 'head',  x0: -4, x1: 4,       y0: 24, y1: 32, z0: -4, z1: 4, inflate: 0.55 },
+    { uv: 'body',  x0: -4, x1: 4,       y0: 12, y1: 24, z0: -2, z1: 2, inflate: 0.28 },
+    { uv: 'armR',  x0: -4 - aw, x1: -4, y0: 12, y1: 24, z0: -2, z1: 2, inflate: 0.28 },
+    { uv: 'armL',  x0: 4, x1: 4 + aw,   y0: 12, y1: 24, z0: -2, z1: 2, inflate: 0.28 },
+    { uv: 'legR',  x0: -4, x1: 0,       y0: 0, y1: 12, z0: -2, z1: 2, inflate: 0.28 },
+    { uv: 'legL',  x0: 0, x1: 4,        y0: 0, y1: 12, z0: -2, z1: 2, inflate: 0.28 }
+  ];
+}
+
+// Corners in order [top-left, top-right, bottom-right, bottom-left] as seen
+// from outside the box.
+function faceCorners(b, face) {
+  const { x0, x1, y0, y1, z0, z1 } = b;
+  switch (face) {
+    case 'front':  return [[x0, y1, z1], [x1, y1, z1], [x1, y0, z1], [x0, y0, z1]];
+    case 'back':   return [[x1, y1, z0], [x0, y1, z0], [x0, y0, z0], [x1, y0, z0]];
+    case 'right':  return [[x0, y1, z0], [x0, y1, z1], [x0, y0, z1], [x0, y0, z0]];
+    case 'left':   return [[x1, y1, z1], [x1, y1, z0], [x1, y0, z0], [x1, y0, z1]];
+    case 'top':    return [[x0, y1, z0], [x1, y1, z0], [x1, y1, z1], [x0, y1, z1]];
+    default:       return [[x0, y0, z1], [x1, y0, z1], [x1, y0, z0], [x0, y0, z0]];
+  }
+}
+
+function makeProjector({ width, height, yaw, pitch, f = 170 }) {
+  const cy = Math.cos(yaw), sy = Math.sin(yaw);
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const scale = Math.min((height * 0.9) / 33.5, (width * 0.96) / 19);
+  const midX = width / 2, midY = height / 2;
+  const rot = ([x, y, z]) => {
+    const x1 = x * cy + z * sy;
+    const z1 = -x * sy + z * cy;
+    const y2 = y * cp - z1 * sp;
+    const z2 = y * sp + z1 * cp;
+    return [x1, y2, z2];
+  };
+  const project = (p) => {
+    const [x, y, z] = rot([p[0], p[1] - 16.2, p[2]]);
+    const persp = f / (f - z);
+    return [midX + x * persp * scale, midY - y * persp * scale, z];
+  };
+  return { rot, project };
+}
+
+function drawTexturedQuad(ctx, img, corners, [u, v, uw, vh]) {
+  const [tl, tr, , bl] = corners;
+  // Grow the clip slightly so neighbouring faces don't leave hairline seams.
+  const gx = (corners[0][0] + corners[1][0] + corners[2][0] + corners[3][0]) / 4;
+  const gy = (corners[0][1] + corners[1][1] + corners[2][1] + corners[3][1]) / 4;
+  const grow = (p) => {
+    const dx = p[0] - gx, dy = p[1] - gy;
+    const len = Math.hypot(dx, dy) || 1;
+    return [p[0] + (dx / len) * 0.3, p[1] + (dy / len) * 0.3];
+  };
+  const q = corners.map(grow);
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(q[0][0], q[0][1]);
+  ctx.lineTo(q[1][0], q[1][1]);
+  ctx.lineTo(q[2][0], q[2][1]);
+  ctx.lineTo(q[3][0], q[3][1]);
+  ctx.closePath();
+  ctx.clip();
+  // Affine map: texture pixel (u,v) -> tl, +u -> tr, +v -> bl.
+  const a = (tr[0] - tl[0]) / uw, b = (tr[1] - tl[1]) / uw;
+  const c = (bl[0] - tl[0]) / vh, d = (bl[1] - tl[1]) / vh;
+  const e = tl[0] - a * u - c * v, f = tl[1] - b * u - d * v;
+  ctx.transform(a, b, c, d, e, f);
+  ctx.drawImage(img, 0, 0);
+  ctx.restore();
+}
+
+function drawSkin3D(canvas, img, opts = {}) {
+  const width = opts.width || 96;
+  const height = opts.height || 96;
+  const dpr = Math.min(opts.dpr || 2, 3);
+  const model = opts.model === 'slim' ? 'slim' : 'classic';
+  const yaw = opts.yaw === undefined ? -24 * Math.PI / 180 : opts.yaw;
+  const pitch = opts.pitch === undefined ? 8 * Math.PI / 180 : opts.pitch;
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  ctx.imageSmoothingEnabled = false;
+  const { rot, project } = makeProjector({ width, height, yaw, pitch });
+  const polys = [];
+  for (const part of skinParts(model)) {
+    const set = SKIN_UV[part.uv];
+    const uvSet = model === 'slim' && set.slim ? set.slim : set;
+    for (const layer of ['base', 'overlay']) {
+      const inf = layer === 'overlay' ? part.inflate : 0;
+      const box = {
+        x0: part.x0 - inf, x1: part.x1 + inf,
+        y0: part.y0 - inf, y1: part.y1 + inf,
+        z0: part.z0 - inf, z1: part.z1 + inf
+      };
+      const table = uvSet[layer];
+      for (const face of SKIN_FACES) {
+        if (rot(SKIN_NORMALS[face])[2] <= 0.002) continue; // back-facing
+        const uv = table[face];
+        if (uv[0] + uv[2] > 64 || uv[1] + uv[3] > 64) continue;
+        const corners = faceCorners(box, face).map(project);
+        const depth = (corners[0][2] + corners[1][2] + corners[2][2] + corners[3][2]) / 4;
+        polys.push({ corners, depth, uv });
+      }
+    }
+  }
+  polys.sort((a, b) => a.depth - b.depth);
+  for (const p of polys) drawTexturedQuad(ctx, img, p.corners, p.uv);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+}
+
+function loadImg(src) {
+  let p = skin.imgCache.get(src);
+  if (!p) {
+    p = new Promise((resolve, reject) => {
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => reject(new Error('That image could not be loaded.'));
+      im.src = src;
+    });
+    p.catch(() => skin.imgCache.delete(src));
+    skin.imgCache.set(src, p);
+  }
+  return p;
+}
+
+function errText(e) {
+  return String((e && e.message) || e || 'Something went wrong')
+    .replace(/^Error invoking remote method '[^']+':\s*(Error:\s*)?/, '');
+}
+
+function paintSkinPreview() {
+  const cv = $('#skinCanvas');
+  if (!cv || !skin.img) return;
+  drawSkin3D(cv, skin.img, {
+    width: 180, height: 340, dpr: 2, model: skin.model,
+    yaw: (skin.view === 'back' ? 180 + 24 : -24) * Math.PI / 180,
+    pitch: 8 * Math.PI / 180
+  });
+}
+
+function setSkinStatus(text, kind = '') {
+  const el = $('#skinStatus');
+  el.textContent = text || '';
+  el.className = `skin-status ${kind}`.trim();
+}
+
+function applyStatusText(data) {
+  const sync = (data && data.sync) || {};
+  const version = (state.settings && state.settings.selectedVersion) || '';
+  if (sync.reason === 'removed') return 'Default skin restored.';
+  if (sync.applied && sync.pending) return `Skin saved for ${version}. It will appear in game after that version finishes downloading.`;
+  if (sync.applied) return `Applied to Minecraft ${version} — it loads the next time you press Play.`;
+  if (!version) return 'Skin saved. Pick a Minecraft version, then press Play — Clamy applies it for you.';
+  return `Skin saved. It will be applied to ${version} automatically when you press Play.`;
+}
+
+function makeSkinTile(item, { active = false, onPick } = {}) {
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'skin-tile' + (active ? ' active' : '');
+  btn.title = `${item.name || 'skin'}${active ? ' — in use' : ' — click to use'}`;
+  const cv = document.createElement('canvas');
+  cv.width = 192; cv.height = 192;
+  const label = document.createElement('span');
+  label.className = 'skin-tile-name';
+  label.textContent = item.name || 'skin';
+  btn.append(cv, label);
+  loadImg(item.dataUrl)
+    .then((img) => {
+      if (!cv.isConnected) return;
+      drawSkin3D(cv, img, { width: 96, height: 96, dpr: 2, model: item.model || 'classic' });
+    })
+    .catch(() => {});
+  btn.addEventListener('click', () => { if (onPick) onPick(btn); });
+  return btn;
+}
+
+function renderSaved(saved, current) {
+  const grid = $('#skinSavedGrid');
+  grid.innerHTML = '';
+  $('#skinSavedCount').textContent = saved.length ? `${saved.length} saved` : '';
+  $('#skinSavedEmpty').classList.toggle('hidden', saved.length > 0);
+  for (const item of saved) {
+    const active = !!current && current.path === item.path;
+    grid.appendChild(makeSkinTile(item, {
+      active,
+      onPick: (btn) => { if (!active) pickSkin(item, btn); }
+    }));
+  }
+}
+
+async function renderSkin() {
+  const data = skin.data || { skin: null, saved: [], sync: null };
+  const cur = data.skin;
+  const custom = !!cur;
+  const model = custom && cur.model === 'slim' ? 'slim' : 'classic';
+  const modelLabel = model === 'slim' ? 'Slim' : 'Classic';
+  $('#skinName').textContent = custom ? cur.name : 'Default skin';
+  const adaptedFrom = cur && cur.sourceModel === 'slim' ? 'Slim' : 'Classic';
+  $('#skinSub').textContent = custom
+    ? `${cur.sourceName || cur.name + '.png'} · ${modelLabel} model${cur.adapted ? ` · adapted from ${adaptedFrom}` : ''}`
+    : 'Steve · no custom skin yet';
+  $('#skinChip').textContent = custom ? `64 × 64 · ${modelLabel}` : '64 × 64';
+  $('#skinModelBadge').textContent = custom ? `${modelLabel} · Custom` : 'Default · Steve';
+  $('#skinRemoveBtn').classList.toggle('hidden', !custom);
+  $('#skinGalleryBtn').textContent = custom ? 'Change from gallery' : 'Choose from gallery';
+  renderSaved(data.saved || [], cur);
+
+  const token = ++skin.renderToken;
+  let img = null;
+  let paintedModel = model;
+  if (custom) {
+    try { img = await loadImg(cur.dataUrl); } catch { img = null; }
+    if (token !== skin.renderToken) return;
+  }
+  if (!img) {
+    paintedModel = 'classic';
+    try { img = await loadImg(DEFAULT_SKIN_URL); } catch { img = null; }
+    if (token !== skin.renderToken) return;
+  }
+  skin.img = img;
+  skin.model = paintedModel;
+  paintSkinPreview();
+}
+
+function showSkinMain() {
+  skin.pickerOpen = false;
+  $('#skinPicker').classList.add('hidden');
+  $('#skinMain').classList.remove('hidden');
+  $('#drawerTitle').textContent = 'Skin';
+}
+
+async function pickSkin(item, btn) {
+  if (skin.busy) return;
+  skin.busy = true;
+  if (btn) btn.classList.add('pending');
+  setSkinStatus(`Importing “${item.name}”…`, '');
+  try {
+    const data = await window.clamy.skinApply(item.path);
+    skin.data = data;
+    showSkinMain();
+    await renderSkin();
+    setSkinStatus(applyStatusText(data), syncKind(data.sync));
+    toast(`“${item.name}” is now your skin`, 'success');
+  } catch (e) {
+    const msg = errText(e);
+    setSkinStatus(msg, 'err');
+    toast(msg, 'error');
+  } finally {
+    skin.busy = false;
+    if (btn) btn.classList.remove('pending');
+  }
+}
+
+function syncKind(sync) {
+  return sync && sync.applied ? 'ok' : 'warn';
+}
+
+async function loadGallery() {
+  const token = ++skin.pickerToken;
+  skin.gallery = null;
+  if (skin.pickerOpen && skin.pickerTab === 'gallery') renderPicker();
+  try {
+    const result = await window.clamy.skinGallery();
+    if (token !== skin.pickerToken) return;
+    skin.gallery = { items: (result && result.items) || [] };
+  } catch (e) {
+    if (token !== skin.pickerToken) return;
+    skin.gallery = { items: [], error: errText(e) };
+  }
+  if (skin.pickerOpen && skin.pickerTab === 'gallery') renderPicker();
+}
+
+async function openPicker(tab) {
+  skin.pickerOpen = true;
+  skin.pickerTab = tab === 'folder' ? 'folder' : 'gallery';
+  $('#skinMain').classList.add('hidden');
+  $('#skinPicker').classList.remove('hidden');
+  $('#drawerTitle').textContent = 'Import a skin';
+  renderPicker();
+  if (skin.pickerTab === 'gallery' && !skin.gallery) loadGallery();
+}
+
+function renderPicker() {
+  const tab = skin.pickerTab;
+  $$('#skinPickerTabs button').forEach((b) => b.classList.toggle('active', b.dataset.skinTab === tab));
+  $('#skinFolderRow').classList.toggle('hidden', tab !== 'folder');
+  const grid = $('#skinPickGrid');
+  const empty = $('#skinPickEmpty');
+  const note = $('#skinPickerNote');
+  let items = [];
+  let loading = false;
+  let emptyText = '';
+  if (tab === 'gallery') {
+    if (!skin.gallery) {
+      loading = true;
+      note.textContent = 'Looking through your Pictures, Downloads and Desktop folders…';
+    } else {
+      items = skin.gallery.items || [];
+      note.textContent = items.length
+        ? `${items.length} skin${items.length === 1 ? '' : 's'} found in Pictures, Downloads and Desktop. Click one to use it.`
+        : 'Pictures, Downloads and Desktop are scanned two folders deep for 64 × 64 PNG skins.';
+      emptyText = skin.gallery.error
+        ? `Could not scan your folders: ${skin.gallery.error}`
+        : 'No Minecraft skins found there yet. Choose Folders to browse anywhere — or pick a single PNG file instead.';
+    }
+  } else {
+    const f = skin.folder;
+    $('#skinFolderName').textContent = f ? (f.dir || f.name) : 'No folder chosen yet';
+    if (!f) {
+      note.textContent = 'Choose a folder — Clamy looks inside it and its subfolders for 64 × 64 PNG skins.';
+      emptyText = 'No folder chosen yet.';
+    } else {
+      items = f.items || [];
+      note.textContent = items.length
+        ? `${items.length} skin${items.length === 1 ? '' : 's'} found in ${f.name}. Click one to use it.`
+        : '';
+      emptyText = `No Minecraft skin PNGs (64 × 64) found in ${f.name}.`;
+    }
+  }
+  grid.innerHTML = '';
+  for (const item of items) {
+    grid.appendChild(makeSkinTile(item, { onPick: (btn) => pickSkin(item, btn) }));
+  }
+  empty.textContent = emptyText || 'Scanning…';
+  empty.classList.toggle('hidden', loading || items.length > 0);
+}
+
+async function chooseSkinFolder() {
+  const btn = $('#skinPickFolder');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  try {
+    const result = await window.clamy.skinPickFolder();
+    if (!result) return;
+    skin.folder = result;
+    if (skin.pickerOpen && skin.pickerTab === 'folder') renderPicker();
+  } catch (e) {
+    const msg = errText(e);
+    toast(msg, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function refreshSkinInfo() {
+  try {
+    const data = await window.clamy.skinInfo();
+    skin.data = data;
+    await renderSkin();
+    if (data.skin) setSkinStatus(applyStatusText(data), syncKind(data.sync));
+    else setSkinStatus('', '');
+  } catch (e) {
+    if (!skin.data) {
+      skin.data = { skin: null, saved: [], sync: null };
+      renderSkin();
+    }
+    setSkinStatus(errText(e), 'err');
+  }
+}
+
+async function openSkinDrawer() {
+  if (skin.open) return;
+  skin.open = true;
+  const drawer = $('#skinDrawer');
+  const backdrop = $('#skinBackdrop');
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  backdrop.classList.remove('hidden');
+  requestAnimationFrame(() => backdrop.classList.add('open'));
+  showSkinMain();
+  setSkinStatus('', '');
+  if (skin.data) renderSkin();
+  await refreshSkinInfo();
+}
+
+function closeSkinDrawer() {
+  if (!skin.open) return;
+  skin.open = false;
+  const drawer = $('#skinDrawer');
+  const backdrop = $('#skinBackdrop');
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  backdrop.classList.remove('open');
+  setTimeout(() => { if (!skin.open) backdrop.classList.add('hidden'); }, 300);
+  if (skin.pickerOpen) showSkinMain();
+  $('#skinDropVeil').classList.add('hidden');
+  skin.dragDepth = 0;
+}
+
+$('#openSkinDrawer').addEventListener('click', openSkinDrawer);
+$('#sideAvatar').addEventListener('click', openSkinDrawer);
+$('#bigAvatar').addEventListener('click', openSkinDrawer);
+$('#skinClose').addEventListener('click', closeSkinDrawer);
+$('#skinBackdrop').addEventListener('click', closeSkinDrawer);
+$('#skinGalleryBtn').addEventListener('click', () => openPicker('gallery'));
+$('#skinFolderBtn').addEventListener('click', async () => {
+  await openPicker('folder');
+  await chooseSkinFolder();
+});
+$('#skinPickFolder').addEventListener('click', chooseSkinFolder);
+$('#skinPickerBack').addEventListener('click', showSkinMain);
+$$('#skinPickerTabs button').forEach((b) => b.addEventListener('click', () => {
+  const tab = b.dataset.skinTab === 'folder' ? 'folder' : 'gallery';
+  if (skin.pickerTab === tab) return;
+  skin.pickerTab = tab;
+  renderPicker();
+  if (tab === 'gallery' && !skin.gallery) loadGallery();
+}));
+$$('#skinView button').forEach((b) => b.addEventListener('click', () => {
+  skin.view = b.dataset.view === 'back' ? 'back' : 'front';
+  $$('#skinView button').forEach((x) => x.classList.toggle('active', x === b));
+  paintSkinPreview();
+}));
+
+$('#skinFileBtn').addEventListener('click', async () => {
+  if (skin.busy) return;
+  skin.busy = true;
+  try {
+    const data = await window.clamy.skinPickFile();
+    if (!data) return;
+    skin.data = data;
+    showSkinMain();
+    await renderSkin();
+    setSkinStatus(applyStatusText(data), syncKind(data.sync));
+    toast(`“${data.skin ? data.skin.name : 'Skin'}” is now your skin`, 'success');
+  } catch (e) {
+    const msg = errText(e);
+    setSkinStatus(msg, 'err');
+    toast(msg, 'error');
+  } finally {
+    skin.busy = false;
+  }
+});
+
+$('#skinRemoveBtn').addEventListener('click', async () => {
+  if (skin.busy) return;
+  skin.busy = true;
+  try {
+    const data = await window.clamy.skinRemove();
+    skin.data = data;
+    await renderSkin();
+    setSkinStatus(applyStatusText(data), 'ok');
+    toast('Default skin restored', 'success');
+  } catch (e) {
+    setSkinStatus(errText(e), 'err');
+  } finally {
+    skin.busy = false;
+  }
+});
+
+// Drag & drop a PNG (or several) straight onto the drawer.
+const skinDrawerEl = $('#skinDrawer');
+const hasFiles = (e) => !!e.dataTransfer && [...(e.dataTransfer.types || [])].includes('Files');
+skinDrawerEl.addEventListener('dragenter', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  skin.dragDepth++;
+  $('#skinDropVeil').classList.remove('hidden');
+});
+skinDrawerEl.addEventListener('dragover', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'copy';
+});
+skinDrawerEl.addEventListener('dragleave', () => {
+  skin.dragDepth = Math.max(0, skin.dragDepth - 1);
+  if (skin.dragDepth === 0) $('#skinDropVeil').classList.add('hidden');
+});
+skinDrawerEl.addEventListener('drop', async (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  skin.dragDepth = 0;
+  $('#skinDropVeil').classList.add('hidden');
+  const file = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (!file) return;
+  const filePath = window.clamy.pathForFile(file);
+  if (!filePath) {
+    setSkinStatus('Could not read that dropped file — use “Choose from gallery” or “Browse folders…” instead.', 'err');
+    return;
+  }
+  const name = (file.name || 'dropped-skin.png').replace(/\.png$/i, '');
+  await pickSkin({ path: filePath, name }, null);
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (!$('#aboutModal').classList.contains('hidden')) {
+    $('#aboutModal').classList.add('hidden');
+    return;
+  }
+  if (skin.open) closeSkinDrawer();
+});
+
 // ------------------------------------------------------------------ boot
 async function boot() {
   state.info = await window.clamy.info();

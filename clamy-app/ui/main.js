@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, nativeTheme, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -9,6 +9,8 @@ const { spawn } = require('child_process');
 const HOME = os.homedir();
 const DATA_DIR = path.join(HOME, '.clamy');
 const SETTINGS_FILE = path.join(DATA_DIR, 'settings.json');
+const SKINS_DIR = path.join(DATA_DIR, 'skins');
+const GALLERY_DIRS = [path.join(HOME, 'Pictures'), path.join(HOME, 'Downloads'), path.join(HOME, 'Desktop')];
 
 const DEFAULT_SETTINGS = {
   accountName: 'Player',
@@ -24,7 +26,12 @@ const DEFAULT_SETTINGS = {
   accent: '#FF2727',
   backgroundStyle: 'Image',
   backgroundImage: '',
-  uiScale: 1.0
+  uiScale: 1.0,
+  skinPath: '',
+  skinModel: '',
+  skinAppliedModel: '',
+  skinConverted: false,
+  skinSourceName: ''
 };
 
 function readSettings() {
@@ -189,6 +196,232 @@ function askCore(args, type) {
   });
 }
 
+
+// ------------------------------------------------------------------ skins
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const MAX_SKIN_BYTES = 4 * 1024 * 1024;
+
+/** Reads a PNG header; returns null when the file isn't a usable PNG. */
+function pngInfo(file) {
+  try {
+    const st = fs.statSync(file);
+    if (!st.isFile() || st.size < 33 || st.size > MAX_SKIN_BYTES) return null;
+    const fd = fs.openSync(file, 'r');
+    const head = Buffer.alloc(24);
+    try {
+      fs.readSync(fd, head, 0, 24, 0);
+    } finally {
+      fs.closeSync(fd);
+    }
+    if (!head.subarray(0, 8).equals(PNG_SIG)) return null;
+    if (head.toString('ascii', 12, 16) !== 'IHDR') return null;
+    return {
+      width: head.readUInt32BE(16),
+      height: head.readUInt32BE(20),
+      size: st.size,
+      mtime: st.mtimeMs
+    };
+  } catch {
+    return null;
+  }
+}
+
+function isSkinPng(info) {
+  return !!info && info.width === 64 && info.height === 64;
+}
+
+function fileToDataUrl(file) {
+  return 'data:image/png;base64,' + fs.readFileSync(file).toString('base64');
+}
+
+/** Classic (4px arms) or slim (3px arms, "Alex" model). Slim skins leave the
+ *  last two columns of each arm region transparent. */
+function detectModel(file) {
+  try {
+    const img = nativeImage.createFromPath(file);
+    if (img.isEmpty()) return 'classic';
+    const { width, height } = img.getSize();
+    if (width !== 64 || height !== 64) return 'classic';
+    const buf = img.toBitmap();
+    if (buf.length < width * height * 4) return 'classic';
+    let clear = 0;
+    let total = 0;
+    const zones = [
+      [54, 55, 16, 31], // right arm, unused columns of a slim texture
+      [46, 47, 52, 63], // left arm
+      [62, 63, 52, 63]  // left arm overlay
+    ];
+    for (const [x0, x1, y0, y1] of zones) {
+      for (let x = x0; x <= x1; x++) {
+        for (let y = y0; y <= y1; y++) {
+          total++;
+          if (buf[(y * width + x) * 4 + 3] < 16) clear++;
+        }
+      }
+    }
+    return total && clear / total > 0.75 ? 'slim' : 'classic';
+  } catch {
+    return 'classic';
+  }
+}
+
+function slugName(name) {
+  return (name || 'skin')
+    .replace(/\.png$/i, '')
+    .replace(/[^a-z0-9._-]+/gi, '-')
+    .replace(/^[-.]+|[-.]+$/g, '')
+    .slice(0, 48) || 'skin';
+}
+
+function listSavedSkins() {
+  const out = [];
+  let entries = [];
+  try {
+    entries = fs.readdirSync(SKINS_DIR, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    if (!e.isFile() || !/\.png$/i.test(e.name)) continue;
+    const full = path.join(SKINS_DIR, e.name);
+    const info = pngInfo(full);
+    if (!isSkinPng(info)) continue;
+    out.push({
+      path: full,
+      name: e.name.replace(/\.png$/i, ''),
+      dataUrl: fileToDataUrl(full),
+      model: detectModel(full),
+      mtime: info.mtime
+    });
+  }
+  return out.sort((a, b) => b.mtime - a.mtime);
+}
+
+function currentSkin() {
+  const s = readSettings();
+  if (!s.skinPath) return null;
+  const info = pngInfo(s.skinPath);
+  if (!isSkinPng(info)) return null;
+  const sourceModel = s.skinModel === 'slim' || s.skinModel === 'classic' ? s.skinModel : detectModel(s.skinPath);
+  const model = s.skinAppliedModel === 'slim' || s.skinAppliedModel === 'classic' ? s.skinAppliedModel : sourceModel;
+  return {
+    path: s.skinPath,
+    name: path.basename(s.skinPath).replace(/\.png$/i, ''),
+    sourceName: s.skinSourceName || path.basename(s.skinPath),
+    dataUrl: fileToDataUrl(s.skinPath),
+    model,        // the model Minecraft will render (after adapting the texture)
+    sourceModel,  // the UV layout the skin file itself was drawn for
+    adapted: !!s.skinConverted && model !== sourceModel,
+    width: 64,
+    height: 64
+  };
+}
+
+/** Collects 64x64 PNG skins from a folder tree, most recent first. */
+function scanSkins(dirs, { depth = 2, limit = 48, budget = 6000 } = {}) {
+  const found = [];
+  let visited = 0;
+  const skipDir = /^(node_modules|Library|Applications|\$RECYCLE\.BIN|System Volume Information)$|\.(app|photoslibrary|bundle|framework|plugin)$/i;
+  const walk = (dir, level) => {
+    if (found.length >= limit || visited >= budget) return;
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch {
+      return;
+    }
+    for (const e of entries) {
+      if (found.length >= limit || visited >= budget) break;
+      if (e.name.startsWith('.') || skipDir.test(e.name)) continue;
+      const full = path.join(dir, e.name);
+      if (e.isDirectory()) {
+        if (level > 0) walk(full, level - 1);
+      } else if (e.isFile() && /\.png$/i.test(e.name)) {
+        visited++;
+        const info = pngInfo(full);
+        if (!isSkinPng(info)) continue;
+        found.push({
+          path: full,
+          name: e.name.replace(/\.png$/i, ''),
+          dir: path.dirname(full),
+          dataUrl: fileToDataUrl(full),
+          model: detectModel(full),
+          mtime: info.mtime
+        });
+      }
+    }
+  };
+  for (const d of dirs) walk(d, depth);
+  return found.sort((a, b) => b.mtime - a.mtime).slice(0, limit);
+}
+
+/** Runs the Rust core to generate/refresh (or remove) the skin resource pack
+ *  for the selected version. Never throws — failures are reported to the UI. */
+async function syncSkin(settings) {
+  const dir = settings.gameDir || DEFAULT_SETTINGS.gameDir;
+  const version = settings.selectedVersion || '';
+  if (!version) return { applied: false, reason: 'Pick a version first' };
+  const name = (settings.accountName || 'Player').trim() || 'Player';
+  const args = ['skin', '--dir', dir, '--version', version, '--name', name];
+  if (settings.skinPath && fs.existsSync(settings.skinPath)) args.push('--skin', settings.skinPath);
+  try {
+    const doneMsg = await askCore(args, 'done');
+    const applied = !!doneMsg.applied;
+    if (applied) {
+      writeSettings({
+        skinAppliedModel: doneMsg.model === 'slim' || doneMsg.model === 'classic' ? doneMsg.model : '',
+        skinConverted: !!doneMsg.converted
+      });
+    } else if (doneMsg.reason === 'removed') {
+      writeSettings({ skinAppliedModel: '', skinConverted: false });
+    }
+    return {
+      applied,
+      format: doneMsg.format,
+      minor: doneMsg.minor,
+      model: doneMsg.model || '',
+      sourceModel: doneMsg.sourceModel || '',
+      converted: !!doneMsg.converted,
+      pending: !!doneMsg.pending,
+      era: doneMsg.era || '',
+      reason: doneMsg.reason || ''
+    };
+  } catch (e) {
+    return { applied: false, error: e.message || String(e) };
+  }
+}
+
+function skinPayload() {
+  // Drop a skin reference whose file disappeared.
+  const s = readSettings();
+  if (s.skinPath && !isSkinPng(pngInfo(s.skinPath))) {
+    writeSettings({ skinPath: '', skinModel: '', skinAppliedModel: '', skinConverted: false, skinSourceName: '' });
+  }
+  return { skin: currentSkin(), saved: listSavedSkins() };
+}
+
+async function applySkinFromPath(sourcePath) {
+  if (!sourcePath) throw new Error('No image selected');
+  const info = pngInfo(sourcePath);
+  if (!info) throw new Error('That file is not a PNG image.');
+  if (!isSkinPng(info)) {
+    throw new Error(`Minecraft skins must be 64 × 64 pixels — this image is ${info.width} × ${info.height}.`);
+  }
+  fs.mkdirSync(SKINS_DIR, { recursive: true });
+  const sourceName = path.basename(sourcePath);
+  const dest = path.join(SKINS_DIR, slugName(sourceName) + '.png');
+  if (path.resolve(sourcePath) !== path.resolve(dest)) fs.copyFileSync(sourcePath, dest);
+  const model = detectModel(dest);
+  writeSettings({ skinPath: dest, skinModel: model, skinAppliedModel: '', skinConverted: false, skinSourceName: sourceName });
+  const sync = await syncSkin(readSettings());
+  return { ...skinPayload(), sync };
+}
+
+async function infoWithSync() {
+  const sync = await syncSkin(readSettings());
+  return { ...skinPayload(), sync };
+}
+
 function createWindow() {
   win = new BrowserWindow({
     width: 1180,
@@ -224,7 +457,17 @@ function createWindow() {
         if (ready) break;
       }
       await new Promise((r) => setTimeout(r, 300));
-      if (page !== 'play') {
+      if (page === 'skin' || page === 'skin-gallery' || page === 'skin-folder') {
+        await win.webContents.executeJavaScript('openSkinDrawer(); true;');
+        await new Promise((r) => setTimeout(r, 900));
+        if (page === 'skin-gallery') {
+          await win.webContents.executeJavaScript("openPicker('gallery'); true;");
+          await new Promise((r) => setTimeout(r, 1500));
+        } else if (page === 'skin-folder') {
+          await win.webContents.executeJavaScript("openPicker('folder'); true;");
+          await new Promise((r) => setTimeout(r, 500));
+        }
+      } else if (page !== 'play') {
         await win.webContents.executeJavaScript(`showPage(${JSON.stringify(page)}); true;`);
         await new Promise((r) => setTimeout(r, 900));
       }
@@ -324,6 +567,8 @@ ipcMain.handle('core:launch', async (_e, opts) => {
   const settings = readSettings();
   const dir = opts.gameDir || settings.gameDir;
   const res = parseResolution(settings.resolution);
+  // Make sure the skin resource pack matches this version and the current skin.
+  await syncSkin({ ...settings, gameDir: dir, selectedVersion: opts.version });
   const args = [
     'launch',
     '--dir', dir,
@@ -362,6 +607,36 @@ ipcMain.handle('dialog:folder', async () => {
 
 ipcMain.handle('shell:open', (_e, url) => {
   if (/^https?:\/\//.test(url)) shell.openExternal(url);
+});
+
+ipcMain.handle('skin:info', () => infoWithSync());
+ipcMain.handle('skin:gallery', () => ({ items: scanSkins(GALLERY_DIRS, { depth: 2, limit: 48 }) }));
+ipcMain.handle('skin:pickFolder', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Choose a folder with Minecraft skins',
+    properties: ['openDirectory']
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  const dir = result.filePaths[0];
+  return { dir, name: path.basename(dir), items: scanSkins([dir], { depth: 2, limit: 60 }) };
+});
+ipcMain.handle('skin:apply', (_e, sourcePath) => applySkinFromPath(sourcePath));
+ipcMain.handle('skin:pickFile', async () => {
+  const result = await dialog.showOpenDialog(win, {
+    title: 'Choose a Minecraft skin',
+    properties: ['openFile'],
+    filters: [
+      { name: 'Minecraft skin (64 × 64 PNG)', extensions: ['png'] },
+      { name: 'All files', extensions: ['*'] }
+    ]
+  });
+  if (result.canceled || !result.filePaths[0]) return null;
+  return applySkinFromPath(result.filePaths[0]);
+});
+ipcMain.handle('skin:remove', async () => {
+  writeSettings({ skinPath: '', skinModel: '', skinAppliedModel: '', skinConverted: false, skinSourceName: '' });
+  const sync = await syncSkin(readSettings());
+  return { ...skinPayload(), sync };
 });
 
 function parseResolution(text) {

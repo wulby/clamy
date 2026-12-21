@@ -15,6 +15,7 @@ md-5 = "0.10"
 zip = { version = "2", default-features = false, features = ["deflate"] }
 flate2 = "1"
 tar = "0.4"
+png = "0.17"
 
 [profile.release]
 opt-level = "z"

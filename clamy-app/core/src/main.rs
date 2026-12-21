@@ -1331,6 +1331,434 @@ fn install_oneclient(game: &Path, want_mc: &str) -> Result<String, String> {
     Ok(fabric_id)
 }
 
+
+// ---------------------------------------------------------------- skin pack
+const SKIN_PACK: &str = "clamy-skin";
+const SKIN_PLAYER_NAMES: &[&str] = &["alex", "ari", "efe", "kai", "makena", "noor", "steve", "sunny", "zuri"];
+
+/// Follow inheritsFrom to the version whose client jar is used (e.g. "1.21.1"
+/// for a Fabric profile).
+fn base_version_id(game: &Path, id: &str) -> Result<String, String> {
+    let mut cur = id.to_string();
+    for _ in 0..6 {
+        let path = versions_dir(game).join(&cur).join(format!("{cur}.json"));
+        let bytes = fs::read(&path).map_err(|e| format!("read {}: {e}", path.display()))?;
+        let v: Value = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
+        match v.get("inheritsFrom").and_then(|x| x.as_str()) {
+            Some(parent) => cur = parent.to_string(),
+            None => return Ok(cur),
+        }
+    }
+    Ok(cur)
+}
+
+/// (major, minor) resource pack format declared by the version's client jar.
+/// Versions up to 1.21.8 only have "resource" (major), newer ones use
+/// "resource_major"/"resource_minor".
+fn pack_format_of(game: &Path, id: &str) -> Result<(u32, Option<u32>), String> {
+    let base = base_version_id(game, id)?;
+    let jar = versions_dir(game).join(&base).join(format!("{base}.jar"));
+    let Ok(file) = fs::File::open(&jar) else {
+        // The version may be installed but not downloaded yet. Use a sensible
+        // format inferred from the version id so the skin pack still applies.
+        return Ok(fallback_pack_format(id));
+    };
+    let Ok(mut zip) = zip::ZipArchive::new(file) else {
+        return Ok(fallback_pack_format(id));
+    };
+    let Ok(mut entry) = zip.by_name("version.json") else {
+        // Very old game jars have no version.json; 3 is an old, harmless format.
+        return Ok((3, None));
+    };
+    let mut text = String::new();
+    entry.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    let v: Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
+    let pv = &v["pack_version"];
+    if let Some(major) = pv["resource_major"].as_u64() {
+        return Ok((major as u32, Some(pv["resource_minor"].as_u64().unwrap_or(0) as u32)));
+    }
+    if let Some(res) = pv["resource"].as_u64() {
+        return Ok((res as u32, None));
+    }
+    Ok((3, None))
+}
+
+fn pack_entry() -> String {
+    format!("file/{SKIN_PACK}")
+}
+
+/// Add or remove "file/clamy-skin" in options.txt's resourcePacks list while
+/// leaving every other option (and every other resource pack) untouched.
+fn set_pack_enabled(game: &Path, enable: bool) -> Result<(), String> {
+    let options_path = game.join("options.txt");
+    let entry = pack_entry();
+    let raw = fs::read_to_string(&options_path).unwrap_or_default();
+    let mut lines: Vec<String> = raw.lines().map(String::from).collect();
+    if raw.is_empty() && !enable {
+        return Ok(());
+    }
+    if !raw.is_empty() && !raw.ends_with('\n') {
+        // normalise below; we always write with trailing newlines
+    }
+    let mut found = false;
+    let mut incompatible_found = false;
+    for line in lines.iter_mut() {
+        if let Some(rest) = line.strip_prefix("resourcePacks:") {
+            found = true;
+            let mut list: Vec<String> = serde_json::from_str::<Vec<Value>>(rest)
+                .map(|a| a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            if enable {
+                if !list.iter().any(|x| x == &entry) {
+                    list.push(entry.clone());
+                }
+            } else {
+                list.retain(|x| x != &entry);
+            }
+            *line = format!("resourcePacks:{}", serde_json::to_string(&list).unwrap());
+        } else if let Some(rest) = line.strip_prefix("incompatibleResourcePacks:") {
+            incompatible_found = true;
+            let mut list: Vec<String> = serde_json::from_str::<Vec<Value>>(rest)
+                .map(|a| a.into_iter().filter_map(|v| v.as_str().map(String::from)).collect())
+                .unwrap_or_default();
+            list.retain(|x| x != &entry);
+            *line = format!("incompatibleResourcePacks:{}", serde_json::to_string(&list).unwrap());
+        }
+    }
+    if enable {
+        if !found {
+            lines.push(format!("resourcePacks:{}", serde_json::to_string(&vec![entry]).unwrap()));
+        }
+        if !incompatible_found {
+            lines.push("incompatibleResourcePacks:[]".into());
+        }
+    } else if !found {
+        return Ok(());
+    }
+    let mut out = lines.join("\n");
+    out.push('\n');
+    fs::write(&options_path, out).map_err(|e| format!("write options.txt: {e}"))
+}
+
+// --- skin texture helpers -------------------------------------------------
+
+/// Decode any PNG skin into 64x64 RGBA (alpha included).
+fn decode_skin(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::EXPAND | png::Transformations::STRIP_16);
+    let mut reader = dec
+        .read_info()
+        .map_err(|_| "That file is not a readable PNG image.".to_string())?;
+    let mut buf = vec![0u8; reader.output_buffer_size()];
+    let info = reader
+        .next_frame(&mut buf)
+        .map_err(|_| "That PNG image could not be decoded.".to_string())?;
+    let (w, h) = (info.width as usize, info.height as usize);
+    if w != 64 || h != 64 {
+        return Err(format!(
+            "Minecraft skins must be 64 × 64 pixels — this image is {w} × {h}."
+        ));
+    }
+    let px = &buf[..info.buffer_size()];
+    let mut out = vec![0u8; 64 * 64 * 4];
+    match info.color_type {
+        png::ColorType::Rgba => out.copy_from_slice(&px[..64 * 64 * 4]),
+        png::ColorType::Rgb => {
+            for i in 0..64 * 64 {
+                out[i * 4..i * 4 + 3].copy_from_slice(&px[i * 3..i * 3 + 3]);
+                out[i * 4 + 3] = 255;
+            }
+        }
+        png::ColorType::GrayscaleAlpha => {
+            for i in 0..64 * 64 {
+                let g = px[i * 2];
+                out[i * 4] = g;
+                out[i * 4 + 1] = g;
+                out[i * 4 + 2] = g;
+                out[i * 4 + 3] = px[i * 2 + 1];
+            }
+        }
+        png::ColorType::Grayscale => {
+            for i in 0..64 * 64 {
+                let g = px[i];
+                out[i * 4] = g;
+                out[i * 4 + 1] = g;
+                out[i * 4 + 2] = g;
+                out[i * 4 + 3] = 255;
+            }
+        }
+        _ => return Err("Unsupported PNG colour type for a skin.".into()),
+    }
+    Ok(out)
+}
+
+fn encode_skin_rgba(rgba: &[u8]) -> Result<Vec<u8>, String> {
+    let mut out = Vec::new();
+    {
+        let mut enc = png::Encoder::new(&mut out, 64, 64);
+        enc.set_color(png::ColorType::Rgba);
+        enc.set_depth(png::BitDepth::Eight);
+        let mut writer = enc.write_header().map_err(|e| format!("encode skin: {e}"))?;
+        writer
+            .write_image_data(rgba)
+            .map_err(|e| format!("encode skin: {e}"))?;
+        writer.finish().map_err(|e| format!("encode skin: {e}"))?;
+    }
+    Ok(out)
+}
+
+/// Slim ("Alex") skins leave the last two columns of every arm face
+/// transparent in the 64x64 texture; classic skins paint all 64 columns.
+fn is_slim_texture(rgba: &[u8]) -> bool {
+    const ZONES: [(usize, usize, usize, usize); 3] = [
+        (54, 55, 16, 31), // right arm, unused columns
+        (46, 47, 52, 63), // left arm
+        (62, 63, 52, 63), // left arm overlay
+    ];
+    let mut clear = 0usize;
+    let mut total = 0usize;
+    for (x0, x1, y0, y1) in ZONES {
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                total += 1;
+                if rgba[(y * 64 + x) * 4 + 3] < 16 {
+                    clear += 1;
+                }
+            }
+        }
+    }
+    total > 0 && (clear as f32 / total as f32) > 0.75
+}
+
+/// Arm UV rectangles: (classic / wide layout, slim layout). All other body
+/// parts use the same UVs in both models.
+const ARM_UV_PAIRS: [([usize; 4], [usize; 4]); 24] = [
+    // right arm, base
+    ([44, 16, 4, 4], [44, 16, 3, 4]), ([48, 16, 4, 4], [47, 16, 3, 4]),
+    ([40, 20, 4, 12], [40, 20, 4, 12]), ([44, 20, 4, 12], [44, 20, 3, 12]),
+    ([48, 20, 4, 12], [47, 20, 4, 12]), ([52, 20, 4, 12], [51, 20, 3, 12]),
+    // right arm, overlay
+    ([44, 32, 4, 4], [44, 32, 3, 4]), ([48, 32, 4, 4], [47, 32, 3, 4]),
+    ([40, 36, 4, 12], [40, 36, 4, 12]), ([44, 36, 4, 12], [44, 36, 3, 12]),
+    ([48, 36, 4, 12], [47, 36, 4, 12]), ([52, 36, 4, 12], [51, 36, 3, 12]),
+    // left arm, base
+    ([36, 48, 4, 4], [36, 48, 3, 4]), ([40, 48, 4, 4], [39, 48, 3, 4]),
+    ([32, 52, 4, 12], [32, 52, 4, 12]), ([36, 52, 4, 12], [36, 52, 3, 12]),
+    ([40, 52, 4, 12], [39, 52, 4, 12]), ([44, 52, 4, 12], [43, 52, 3, 12]),
+    // left arm, overlay
+    ([52, 48, 4, 4], [52, 48, 3, 4]), ([56, 48, 4, 4], [55, 48, 3, 4]),
+    ([48, 52, 4, 12], [48, 52, 4, 12]), ([52, 52, 4, 12], [52, 52, 3, 12]),
+    ([56, 52, 4, 12], [55, 52, 4, 12]), ([60, 52, 4, 12], [59, 52, 3, 12]),
+];
+
+/// Rewrite a skin's arm textures for the other model: slim -> classic when
+/// `src_slim`, classic -> slim otherwise. Body, legs and head are identical.
+fn convert_arm_layout(src: &[u8], src_slim: bool) -> Vec<u8> {
+    let mut dst = vec![0u8; 64 * 64 * 4];
+    for y in 0..64usize {
+        for x in 0..64usize {
+            let non_arm = y < 16 || (y < 48 && x < 40) || (y >= 48 && x < 32);
+            if non_arm {
+                let i = (y * 64 + x) * 4;
+                dst[i..i + 4].copy_from_slice(&src[i..i + 4]);
+            }
+        }
+    }
+    for (classic, slim) in ARM_UV_PAIRS {
+        let (s, d) = if src_slim { (slim, classic) } else { (classic, slim) };
+        for ty in 0..d[3] {
+            for tx in 0..d[2] {
+                let sx = s[0] + (tx * s[2]) / d[2];
+                let sy = s[1] + (ty * s[3]) / d[3];
+                let di = ((d[1] + ty) * 64 + d[0] + tx) * 4;
+                let si = (sy * 64 + sx) * 4;
+                dst[di..di + 4].copy_from_slice(&src[si..si + 4]);
+            }
+        }
+    }
+    dst
+}
+
+/// Index Minecraft's default-skin table picks for an offline account
+/// (`DefaultPlayerSkin.get(uuid)`, uuid = MD5("OfflinePlayer:<name>")).
+fn default_skin_index(name: &str, count: i32) -> usize {
+    use md5::{Digest, Md5};
+    let mut h = Md5::new();
+    h.update(format!("OfflinePlayer:{name}").as_bytes());
+    let mut b = h.finalize();
+    b[6] = (b[6] & 0x0f) | 0x30;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    let msb = u64::from_be_bytes(b[0..8].try_into().unwrap());
+    let lsb = u64::from_be_bytes(b[8..16].try_into().unwrap());
+    let hilo = msb ^ lsb;
+    let hash = ((hilo >> 32) as u32 ^ hilo as u32) as i32;
+    hash.rem_euclid(count) as usize
+}
+
+/// Latest known resource pack format as of 26.x. Used only when the game jar
+/// is not downloaded yet, so applying a skin still works before first play.
+fn fallback_pack_format(id: &str) -> (u32, Option<u32>) {
+    let nums: Vec<u32> = id
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    let major = *nums.first().unwrap_or(&1);
+    let minor = *nums.get(1).unwrap_or(&0);
+    if major >= 26 {
+        // 1.21.9+ uses min_format/max_format with [major, minor] arrays.
+        (major + 78, Some(minor))
+    } else if major == 1 && minor >= 21 {
+        (34 + minor.saturating_sub(1).min(10), None)
+    } else if major == 1 && minor >= 19 {
+        (3 + (minor - 19) * 3, None)
+    } else {
+        (3, None)
+    }
+}
+
+/// Slim skins live under `entity/player/{wide,slim}` from 1.19.3 onward.
+/// Before that, `entity/steve.png` / `entity/alex.png` are used.
+fn era_from_id(id: &str) -> Option<bool> {
+    let nums: Vec<u32> = id
+        .split(|c: char| !c.is_ascii_digit())
+        .filter_map(|s| s.parse().ok())
+        .collect();
+    let major = *nums.first().unwrap_or(&0);
+    let minor = *nums.get(1).unwrap_or(&0);
+    if major >= 2 || (major == 1 && minor >= 19) {
+        Some(!(major == 1 && minor < 19 && nums.get(2).copied().unwrap_or(0) < 3))
+    } else {
+        None
+    }
+}
+
+fn jar_is_modern(jar: &Path, id: &str) -> bool {
+    if let Ok(file) = fs::File::open(jar) {
+        if let Ok(mut zip) = zip::ZipArchive::new(file) {
+            return zip
+                .by_name("assets/minecraft/textures/entity/player/wide/ari.png")
+                .is_ok();
+        }
+    }
+    // Jar not downloaded yet — infer the skin era from the version number.
+    era_from_id(id).unwrap_or(true)
+}
+
+/// Generate a tiny resource pack that overrides Minecraft's default player
+/// skins with the user's skin, and enable it for the selected version.
+/// This is how offline accounts (which have no Mojang skin) get a custom skin.
+///
+/// Minecraft renders an offline player with one of its built-in default skins,
+/// chosen from the offline UUID; that entry also fixes the player model (wide
+/// or slim arms). We predict which one the game will use for `name` and adapt
+/// the texture to that model's UV layout so the skin always looks right.
+fn cmd_skin(game: &Path, version: &str, skin: Option<&Path>, name: &str) -> Result<Value, String> {
+    let packs_dir = game.join("resourcepacks");
+    let pack_dir = packs_dir.join(SKIN_PACK);
+
+    let Some(skin_path) = skin else {
+        let _ = fs::remove_dir_all(&pack_dir);
+        set_pack_enabled(game, false)?;
+        return Ok(json!({"applied": false, "reason": "removed"}));
+    };
+
+    if version.is_empty() {
+        return Err("no Minecraft version selected yet".into());
+    }
+    let (major, minor) = pack_format_of(game, version)?;
+    let raw = fs::read(skin_path).map_err(|e| format!("read skin: {e}"))?;
+    let decoded = decode_skin(&raw)?;
+    let source_slim = is_slim_texture(&decoded);
+
+    let base = base_version_id(game, version)?;
+    let jar_path = versions_dir(game).join(&base).join(format!("{base}.jar"));
+    let jar_ready = jar_path.is_file();
+    let modern = jar_is_modern(&jar_path, version);
+
+    // Which default skin (and therefore model) will the game pick for `name`?
+    let (target_slim, index) = if name.is_empty() {
+        (source_slim, 0usize)
+    } else if modern {
+        let i = default_skin_index(name, 18);
+        (i < 9, i)
+    } else {
+        let i = default_skin_index(name, 2);
+        (i == 1, i)
+    };
+
+    let _ = fs::remove_dir_all(&pack_dir);
+    let entity_dir = pack_dir.join("assets/minecraft/textures/entity");
+    let write_png = |path: &Path, data: &[u8]| -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(path, data).map_err(|e| e.to_string())
+    };
+
+    if modern {
+        // 1.19.3+: skins live under entity/player/wide and entity/player/slim.
+        let target_tex = if source_slim == target_slim {
+            decoded
+        } else {
+            convert_arm_layout(&decoded, source_slim)
+        };
+        let encoded = encode_skin_rgba(&target_tex)?;
+        for model in ["wide", "slim"] {
+            for player in SKIN_PLAYER_NAMES {
+                write_png(
+                    &entity_dir.join("player").join(model).join(format!("{player}.png")),
+                    &encoded,
+                )?;
+            }
+        }
+    } else {
+        // Before 1.19.3: entity/steve.png (classic) and entity/alex.png (slim).
+        if source_slim {
+            let classic = encode_skin_rgba(&convert_arm_layout(&decoded, true))?;
+            let slim = encode_skin_rgba(&decoded)?;
+            write_png(&entity_dir.join("steve.png"), &classic)?;
+            write_png(&entity_dir.join("alex.png"), &slim)?;
+        } else {
+            let classic = encode_skin_rgba(&decoded)?;
+            let slim = encode_skin_rgba(&convert_arm_layout(&decoded, false))?;
+            write_png(&entity_dir.join("steve.png"), &classic)?;
+            write_png(&entity_dir.join("alex.png"), &slim)?;
+        }
+    }
+
+    let meta = match minor {
+        // 1.21.9+ replaced pack_format/supported_formats with min_format/max_format.
+        Some(minor) => json!({"pack": {
+            "min_format": [major, minor],
+            "max_format": [major, minor],
+            "description": "Clamy player skin"
+        }}),
+        None => json!({"pack": {
+            "pack_format": major,
+            "description": "Clamy player skin"
+        }}),
+    };
+    fs::write(
+        pack_dir.join("pack.mcmeta"),
+        serde_json::to_string_pretty(&meta).unwrap(),
+    )
+    .map_err(|e| e.to_string())?;
+    set_pack_enabled(game, true)?;
+    let model = if target_slim { "slim" } else { "classic" };
+    let source_model = if source_slim { "slim" } else { "classic" };
+    Ok(json!({
+        "applied": true,
+        "format": major,
+        "minor": minor,
+        "model": model,
+        "sourceModel": source_model,
+        "converted": source_slim != target_slim,
+        "defaultIndex": index,
+        "pending": !jar_ready,
+        "era": if modern { "modern" } else { "legacy" }
+    }))
+}
+
 // ---------------------------------------------------------------- main
 fn arg_of(args: &[String], flag: &str) -> Option<String> {
     args.iter()
@@ -1444,8 +1872,15 @@ fn main() {
                 let id = install_fabric(&game, &mc)?;
                 done(json!({"id":id}));
             }
+            "skin" => {
+                let version = arg_of(&args, "--version").unwrap_or_default();
+                let skin = arg_of(&args, "--skin").filter(|s| !s.is_empty()).map(PathBuf::from);
+                let name = arg_of(&args, "--name").unwrap_or_default();
+                let report = cmd_skin(&game, &version, skin.as_deref(), &name)?;
+                done(report);
+            }
             _ => {
-                log("clamy-core commands: versions | status | install | launch | java | fabric");
+                log("clamy-core commands: versions | status | install | launch | java | fabric | oneclient | skin");
             }
         }
         Ok(())

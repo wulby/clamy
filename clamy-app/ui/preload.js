@@ -1,6 +1,6 @@
 'use strict';
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('clamy', {
   info: () => ipcRenderer.invoke('app:info'),
@@ -15,6 +15,20 @@ contextBridge.exposeInMainWorld('clamy', {
   oneclient: (gameDir, version) => ipcRenderer.invoke('core:oneclient', { gameDir, version }),
   launch: (opts) => ipcRenderer.invoke('core:launch', opts),
   stop: () => ipcRenderer.invoke('core:stop'),
+
+  skinInfo: () => ipcRenderer.invoke('skin:info'),
+  skinGallery: () => ipcRenderer.invoke('skin:gallery'),
+  skinPickFolder: () => ipcRenderer.invoke('skin:pickFolder'),
+  skinApply: (sourcePath) => ipcRenderer.invoke('skin:apply', sourcePath),
+  skinPickFile: () => ipcRenderer.invoke('skin:pickFile'),
+  skinRemove: () => ipcRenderer.invoke('skin:remove'),
+  pathForFile: (file) => {
+    try {
+      return webUtils.getPathForFile(file);
+    } catch {
+      return '';
+    }
+  },
 
   pickFolder: () => ipcRenderer.invoke('dialog:folder'),
   openExternal: (url) => ipcRenderer.invoke('shell:open', url),
