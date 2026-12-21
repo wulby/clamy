@@ -11,7 +11,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Clamy — Minecraft Launcher</title>
-<meta name="description" content="Clamy is a simple, modern Minecraft launcher built with a Rust core and Electron. OneClient, customisation, offline accounts and automatic Java setup. Download for macOS, Windows and Linux.">
+<meta name="description" content="Clamy is a simple, modern Minecraft launcher built with a Rust core and Electron. OneClient, customisation, offline accounts and automatic Java setup on first launch. Download for macOS, Windows and Linux.">
 <style>
   :root{
     --red:#ff3b30; --red-dark:#e02b22; --ink:#f7f4f4; --muted:#c9a9a9;
@@ -101,7 +101,7 @@
 
 <main class="wrap">
   <h2 id="download">Download Clamy</h2>
-  <p class="sub">Pick your system. Each download includes everything needed — no Java install required.</p>
+  <p class="sub">Pick your system. Java is handled for you — Clamy finds an installed runtime or downloads a private one on first launch.</p>
   <p class="sub" style="font-size:13px">Want to verify your download? Compare its checksum with
   <a href="https://github.com/wulby/clamy/releases/download/v2.0.0/SHA256SUMS.txt" style="color:#ff9b9b">SHA256SUMS.txt</a>.</p>
   <div class="grid">
@@ -145,8 +145,8 @@
   <div class="req"><ul>
     <li><b>macOS:</b> Apple Silicon (M1 or later). Intel Macs are no longer a target — Intel support ends fall 2027.</li>
     <li><b>Windows:</b> 10/11 64-bit. <b>Linux:</b> any modern x86_64 distro with FUSE.</li>
-    <li><b>Java:</b> not required upfront — Clamy finds an installed Java or downloads a private Temurin runtime automatically.</li>
-    <li>An internet connection for the first install of a Minecraft version; afterwards it plays offline.</li>
+    <li><b>Java:</b> you don't install it yourself — Clamy uses an existing Java or downloads a private Temurin runtime on first launch (needs internet once).</li>
+    <li>An internet connection on first launch — to download Minecraft and, if needed, a Java runtime. After that it plays offline.</li>
   </ul></div>
 </main>
 
