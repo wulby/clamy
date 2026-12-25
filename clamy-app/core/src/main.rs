@@ -41,7 +41,7 @@ fn fail(msg: impl AsRef<str>) -> ! {
 // ---------------------------------------------------------------- http
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent("Clamy/2.0.0 (Minecraft launcher; +https://wulby.github.io/clamy/)")
+        .user_agent("Clamy/2.1.0 (Minecraft launcher; +https://wulby.github.io/clamy/)")
         .timeout_connect(Duration::from_secs(30))
         .timeout_read(Duration::from_secs(120))
         .timeout_write(Duration::from_secs(60))
@@ -987,7 +987,7 @@ fn plan_launch(
     subs.insert("version_type", version["type"].as_str().unwrap_or("release").to_string());
     subs.insert("natives_directory", natives.to_string_lossy().to_string());
     subs.insert("launcher_name", "Clamy".into());
-    subs.insert("launcher_version", "2.0.0".into());
+    subs.insert("launcher_version", "2.1.0".into());
     subs.insert("classpath", classpath);
     subs.insert("resolution_width", width.to_string());
     subs.insert("resolution_height", height.to_string());
@@ -1013,7 +1013,7 @@ fn plan_launch(
         format!("-Dorg.lwjgl.system.SharedLibraryExtractPath={}", natives.to_string_lossy()),
         format!("-Dio.netty.native.workdir={}", natives.to_string_lossy()),
         "-Dminecraft.launcher.brand=Clamy".into(),
-        "-Dminecraft.launcher.version=2.0.0".into(),
+        "-Dminecraft.launcher.version=2.1.0".into(),
         "-Dclamy.launcher=true".into(),
     ];
     if cfg!(target_os = "macos") {

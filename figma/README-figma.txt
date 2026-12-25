@@ -1,4 +1,4 @@
-CLAMY — Figma pack  (updated for v2.0.0)
+CLAMY — Figma pack  (updated for v2.1.0)
 =========================================
 
 What's in this folder
@@ -16,10 +16,10 @@ Using it in Figma
 3. Restyle freely — brand red is #FF2727 / gradient to #FF6A5E, dark bg #160409,
    font stack is system sans (SF Pro on Mac, Inter elsewhere).
 4. Select each red button pill (or the whole card) and use the Link panel (right sidebar)
-   to add these REAL v2.0.0 download URLs:
-     macOS .dmg      https://github.com/wulby/clamy/releases/download/v2.0.0/Clamy-2.0.0-arm64.dmg
-     Windows .exe    https://github.com/wulby/clamy/releases/download/v2.0.0/Clamy-Setup-2.0.0.exe
-     Linux .AppImage https://github.com/wulby/clamy/releases/download/v2.0.0/Clamy-2.0.0.AppImage
+   to add these REAL v2.1.0 download URLs:
+     macOS .dmg      https://github.com/wulby/clamy/releases/download/v2.1.0/Clamy-2.1.0-arm64.dmg
+     Windows .exe    https://github.com/wulby/clamy/releases/download/v2.1.0/Clamy-Setup-2.1.0.exe
+     Linux .AppImage https://github.com/wulby/clamy/releases/download/v2.1.0/Clamy-2.1.0.AppImage
    (There is no .pkg anymore — Apple Silicon ships as a .dmg only.)
 5. Figma is a DESIGN tool: it cannot host 125 MB installers for download.
    The real, free, public download site is already live on GitHub Pages:

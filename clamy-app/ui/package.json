@@ -1,7 +1,7 @@
 {
   "name": "clamy",
   "productName": "Clamy",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Clamy \u2014 a simple, modern Minecraft launcher",
   "main": "main.js",
   "author": "Wulby",
